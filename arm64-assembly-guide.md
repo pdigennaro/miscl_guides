@@ -5658,13 +5658,16 @@ _start:
     msr     vbar_el1, x0
     isb
     bl      kmain
-    // semihosting SYS_EXIT (0x18) with ADP_Stopped_ApplicationExit
-    mov     x0, #0x18
-    ldr     x1, =0x20026
+    mov     x0, #0x18                   // semihosting SYS_EXIT; on AArch64, x1 points
+    adr     x1, exit_ok                 // to a block {reason, exit code}
     hlt     #0xf000
 park:
     wfe
     b       park
+
+    .balign 8
+exit_ok:    .quad   0x20026, 0          // ADP_Stopped_ApplicationExit, status 0
+exit_fail:  .quad   0x20026, 1          // ... status 1
 
     .text
 // void uart_puts(const char *s)
@@ -5708,11 +5711,14 @@ sync_handler:
     stp     x29, x30, [sp, #-32]!
     mov     x29, sp
     mrs     x0, esr_el1
-    bl      report_exception            // C function: decode ESR
+    bl      report_exception            // C function: decode ESR; 1 = recoverable
+    cbz     w0, hang                    // a real fault: returning would repeat it
     ldp     x29, x30, [sp], #32
     eret                                // ELR_EL1 already points after the svc
-hang:
-    wfe
+hang:                                   // unexpected exception: exit QEMU with status 1
+    mov     x0, #0x18
+    adr     x1, exit_fail
+    hlt     #0xf000
     b       hang
 ```
 
@@ -5732,12 +5738,19 @@ static void put_hex(unsigned long v) {
     uart_puts(buf);
 }
 
-void report_exception(unsigned long esr) {
+/* returns 1 if execution can continue after the exception */
+int report_exception(unsigned long esr) {
+    unsigned ec = esr >> 26;                   /* exception class */
     uart_puts("exception! ESR_EL1=");
     put_hex(esr);
-    uart_puts((esr >> 26) == 0x15 ? " (SVC, imm=" : " (other, imm=");
-    put_hex(esr & 0xffff);
-    uart_puts(")\n");
+    if (ec == 0x15) {                          /* SVC from AArch64 */
+        uart_puts(" (SVC, imm=");
+        put_hex(esr & 0xffff);
+        uart_puts(")\n");
+        return 1;
+    }
+    uart_puts(ec == 0x25 ? " (data abort at EL1)\n" : " (unexpected)\n");
+    return 0;
 }
 
 void kmain(void) {
@@ -5769,25 +5782,35 @@ SECTIONS
 }
 ```
 
-Build it freestanding: no libc, no PIE, and `-mgeneral-regs-only` so the C code doesn't use FP/SIMD registers before they are enabled:
+Build it freestanding: no libc, no PIE, `-mgeneral-regs-only` so the C code doesn't use FP/SIMD registers (they are disabled until `CPACR_EL1.FPEN` is set), and **`-mstrict-align`** (explained below). Running it needs the **full-system** emulator, `qemu-system-aarch64` (package `qemu-system-arm` on Debian/Ubuntu, `qemu-arm` on openSUSE and Fedora). `-semihosting` lets the program print through the UART and exit QEMU with a status code:
 
 ```console
-$ $CC -ffreestanding -nostdlib -static -no-pie -mgeneral-regs-only -O2 -T kernel.ld kernel.S kmain.c -o kernel.elf
+$ $CC -ffreestanding -nostdlib -static -no-pie -mgeneral-regs-only -mstrict-align -O2 -T kernel.ld kernel.S kmain.c -o kernel.elf
 $ $READELF -h kernel.elf | grep Entry
   Entry point address:               0x40080000
+$ qemu-system-aarch64 -M virt -cpu cortex-a72 -nographic -semihosting -kernel kernel.elf; echo "exit=$?"
+Hello from bare metal!
+running at EL1
+exception! ESR_EL1=0x000000005600002a (SVC, imm=0x000000000000002a)
+back from the exception handler, exiting
+exit=0
 ```
 
-Running it needs the **full-system** emulator, `qemu-system-aarch64` (package `qemu-system-arm` on Debian/Ubuntu, `qemu-arm` on openSUSE and Fedora). This guide's automated checks build this demo but cannot run it, because only user-mode QEMU was installed. The expected session is:
+`ESR_EL1` for `svc #42` is `0x5600002a`: exception class 0x15 (bits 31:26), the IL bit (25) set for a 32-bit instruction, and the immediate 42 = `0x2a` in the low 16 bits. Clang works too: replace `$CC` with `clang --target=aarch64-none-elf -fuse-ld=bfd -fno-pie` (keeping the other flags). Press `Ctrl-A X` to quit QEMU if a program hangs.
 
-```sh
-qemu-system-aarch64 -M virt -cpu cortex-a72 -nographic -semihosting -kernel kernel.elf
-# Hello from bare metal!
-# running at EL1
-# exception! ESR_EL1=0x000000005600002a (SVC, imm=0x000000000000002a)
-# back from the exception handler, exiting
+**Why `-mstrict-align`?** Build without it, and the kernel dies in the middle of a line:
+
+```console
+$ $CC -ffreestanding -nostdlib -static -no-pie -mgeneral-regs-only -O2 -T kernel.ld kernel.S kmain.c -o kernel_bad.elf
+$ qemu-system-aarch64 -M virt -cpu cortex-a72 -nographic -semihosting -kernel kernel_bad.elf; echo "exit=$?"
+Hello from bare metal!
+running at ELexception! ESR_EL1=0x0000000096000061 (data abort at EL1)
+exit=1
 ```
 
-> `ESR_EL1` for `svc #42` is `0x5600002a`: exception class 0x15 (bits 31:26), the IL bit (25) set for a 32-bit instruction, and the immediate 42 = `0x2a` in the low 16 bits. Press `Ctrl-A X` to quit QEMU if the program hangs.
+`0x96000061` decodes as exception class 0x25 (data abort at the current EL), WnR = 1 (a write), and fault status 0x21: an **alignment fault**. While the MMU is off, *all* memory is treated as Device memory, and Device memory does not allow unaligned accesses. GCC had combined the stores that initialize the small arrays in `kmain` into one unaligned store, which is perfectly legal in user space. `-mstrict-align` tells the compiler that it may not assume unaligned accesses work. Real kernels need it in their early boot code, until the MMU is on and RAM is mapped as Normal memory.
+
+Also notice how the handler treats this fault. For an `svc`, returning with `eret` is correct, because `ELR_EL1` points to the next instruction. For a data abort, `ELR_EL1` points to the *faulting* instruction, so `eret` would re-execute it forever. That is why `report_exception` returns 0 for anything other than an SVC, and the handler then exits through semihosting. Note also that on AArch64, semihosting `SYS_EXIT` takes the *address* of a two-word block `{reason, status}` in `x1`, unlike 32-bit Arm, where the reason is passed directly.
 
 From here, a real kernel would set up the MMU (`TCR_EL1`, `MAIR_EL1`, `TTBR0_EL1`, then set `SCTLR_EL1.M`), enable FP/SIMD (`CPACR_EL1.FPEN`), configure the interrupt controller (GIC), and drop to EL0 with `eret`.
 
