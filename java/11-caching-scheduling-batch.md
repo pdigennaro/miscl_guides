@@ -636,7 +636,7 @@ RedisSerializer<Object> serializer = GenericJacksonJsonRedisSerializer.builder()
         .build();
 ```
 
-> **Version note.** In Spring Data Redis 3.x, `GenericJackson2JsonRedisSerializer` enabled default typing automatically; the Jackson 3 `GenericJacksonJsonRedisSerializer` does **not** enable it by default, so values come back as `Map`s unless you configure typing as above or use typed serializers. The JSON written by the Jackson 3 serializer can differ from Jackson 2's, so during an upgrade either flush the cache or keep reading with the Jackson 2 serializer until old entries expire. The builder method names shown (`builder()`, `enableDefaultTyping(...)`) follow the Spring Data Redis 4 migration guide; check the Javadoc of your exact version. `RedisCacheConfiguration.prefixKeysWith` from 3.x is replaced by `prefixCacheNameWith`. Jackson 3 itself is covered in [Testing, logging and libraries](04-testing-logging-libraries.md#17-jackson).
+> **Version note.** In Spring Data Redis 3.x, `GenericJackson2JsonRedisSerializer` enabled default typing automatically; the Jackson 3 `GenericJacksonJsonRedisSerializer` does **not** enable it by default, so values come back as `Map`s unless you configure typing as above or use typed serializers. The JSON written by the Jackson 3 serializer can differ from Jackson 2's, so during an upgrade either flush the cache or keep reading with the Jackson 2 serializer until old entries expire. The builder shown is the Spring Data Redis 4 API: `builder()`, `enableDefaultTyping(PolymorphicTypeValidator)` (class names in an `@class` property for non-final types; your records are typed too, only final `java.*` types are not), and `enableUnsafeDefaultTyping()`, which allows any class and should not be used. `RedisCacheConfiguration.prefixKeysWith` from 3.x is replaced by `prefixCacheNameWith`. Jackson 3 itself is covered in [Testing, logging and libraries](04-testing-logging-libraries.md#17-jackson).
 
 Records serialize cleanly with Jackson 3 without annotations. `Instant`, `BigDecimal` and `UUID` (all in `OrderResponse`) are supported out of the box in Jackson 3, which includes the Java time support that needed a separate module in Jackson 2.
 
@@ -1130,7 +1130,7 @@ This removes the "one slow job blocks the others" problem without sizing a pool.
 - Blocking I/O in jobs is cheap (the carrier thread is released), which suits jobs that call databases and HTTP services.
 - Because runs are dispatched to new threads, a `fixedRate` or `cron` task whose run takes longer than its period **can overlap with itself**. Use `fixedDelay`, a lock (`ReentrantLock.tryLock()` per job, or ShedLock), or guard state explicitly. Fixed-delay tasks are executed on the scheduler thread itself, so they never overlap.
 
-> **Version note.** The overlap behaviour above follows the `SimpleAsyncTaskScheduler` Javadoc in Spring Framework 6.1+: fixed-delay tasks run on the single scheduler thread, while fixed-rate and cron executions are handed to new threads. Check the Javadoc of your Framework version, and test long-running jobs explicitly. Virtual threads themselves are explained in [Concurrency and the JVM](02-concurrency-and-jvm.md#10-virtual-threads).
+> **Note.** This is how `SimpleAsyncTaskScheduler` works in Spring Framework 6.1 through 7.1: fixed-delay tasks block the scheduler thread ("traditional fixed-delay semantics"), while fixed-rate and cron executions are only handed off to a new thread, and the next trigger does not wait for the previous run to finish. Its concurrency limit (`setConcurrencyLimit`) is unlimited by default, so nothing else prevents overlap. Virtual threads themselves are explained in [Concurrency and the JVM](02-concurrency-and-jvm.md#10-virtual-threads).
 
 ### Customizing the scheduler
 
@@ -1156,7 +1156,7 @@ There is a matching `SimpleAsyncTaskSchedulerCustomizer` for the virtual-thread 
 
 ### Observability
 
-- Spring Framework 6.1+ records an observation for every `@Scheduled` execution; with Actuator and Micrometer you get the `tasks.scheduled.execution` timer tagged with the class, method and outcome. Alert on error outcomes and on a missing recent success.
+- Spring Framework 6.1+ records an observation for every `@Scheduled` execution; with Actuator and Micrometer you get the `tasks.scheduled.execution` timer tagged with the class (`code.namespace`), method (`code.function`), `outcome` (`SUCCESS`/`ERROR`) and `exception`. Alert on error outcomes and on a missing recent success.
 - `/actuator/scheduledtasks` lists the registered tasks with their triggers and, in recent versions, the last execution time and status.
 - Log the start, the end, the number of items processed and the duration. A job that silently does nothing for weeks is the most common scheduling failure.
 
@@ -1438,7 +1438,7 @@ With `isClustered: true` and a shared JDBC job store, all nodes compete for trig
 
 Quartz on its own threads does not join Spring-managed transactions by default; put `@Transactional` on the service method the job calls, not on the job.
 
-> **Version note.** Quartz 2.5.x is current at the time of writing (Spring Boot manages the version). Quartz releases are infrequent; the API shown has been stable since 2.x. Check the Quartz documentation and the Boot `spring.quartz.*` property reference for your versions.
+> **Version note.** Quartz 2.5.2 (`org.quartz-scheduler:quartz`) is the latest release on Maven Central in December 2026, and it is the version Spring Boot 4.2 manages (`quartz.version`), so do not declare a version yourself. Quartz releases are infrequent; the API shown has been stable since 2.x.
 
 ---
 
@@ -1599,7 +1599,7 @@ spring:
 
 The metadata DDL ships inside `spring-batch-core` (`org/springframework/batch/core/schema-postgresql.sql`, one file per database). Copy it into a Flyway migration so it is versioned like your own tables.
 
-> **Version note.** `spring.batch.jdbc.initialize-schema` is the long-standing Boot property; the Boot 4 reference documents `spring.batch.jdbc.table-prefix`, `spring.batch.jdbc.database-type`, `spring.batch.job.enabled` and `spring.batch.job.name`. Owning the schema with Flyway avoids depending on initialization details that changed between versions.
+> **Note.** `spring.batch.jdbc.initialize-schema` is still a supported property in Boot 4 (it lives in `spring-boot-batch-jdbc`, type `DatabaseInitializationMode`, default `embedded`): `always` runs the bundled `schema-*.sql` for your database at startup, `embedded` only for in-memory databases. It is fine for local development and tests; in production, owning the schema with Flyway (and `never` here) keeps the `BATCH_*` tables versioned and migrated like the rest of the database. The old `spring.batch.initialize-schema` name no longer works.
 
 ### Manual configuration
 
@@ -1806,7 +1806,7 @@ class PaymentReconciliationJobConfig {
 }
 ```
 
-Without an explicit transaction manager, the new chunk-oriented step uses a `ResourcelessTransactionManager`: each JDBC statement then auto-commits on its own and a failed chunk is **not** rolled back. Always pass the `DataSource`'s transaction manager for steps that write to a database.
+Without an explicit transaction manager, the new chunk-oriented step (`ChunkOrientedStepBuilder` in Spring Batch 6) uses a `ResourcelessTransactionManager`: each JDBC statement then auto-commits on its own and a failed chunk is **not** rolled back. Spring Boot does not fill this in for you: its batch auto-configuration uses the application's `PlatformTransactionManager` (or a `@BatchTransactionManager` bean) only for the `JobRepository`, not for the steps you build. Inject the auto-configured transaction manager into the step bean method, as above, and pass it for every step that writes to a database.
 
 **Choosing the chunk size**: large enough to amortize commits and JDBC batches (100-1,000 is typical), small enough that a rollback is cheap and memory is bounded. Measure; the best value depends on item size and the writer.
 
@@ -2020,7 +2020,7 @@ new StepBuilder("importPayments", jobRepository)
         .build();
 ```
 
-> **Version note.** Spring Batch 6's chunk-oriented step bases retry on Spring Framework 7's core retry support instead of the Spring Retry library, and `retryLimit(n)` now counts retries **after** the first attempt (in Batch 5 it counted total attempts, so subtract one when migrating). Retries run in place inside the chunk transaction. The deprecated `chunk(size, transactionManager)` form keeps the old implementation and is scheduled for removal. The skip-policy constructor shown follows the Spring Batch 6 "What's new" page; check the Javadoc for your exact version.
+> **Version note.** Spring Batch 6's chunk-oriented step bases retry on Spring Framework 7's core retry support instead of the Spring Retry library, and `retryLimit(n)` now counts retries **after** the first attempt (in Batch 5 it counted total attempts, so subtract one when migrating). Retries run in place inside the chunk transaction. The deprecated `chunk(size, transactionManager)` form keeps the old implementation and is scheduled for removal. `LimitCheckingExceptionHierarchySkipPolicy` (new in 6.0) takes the set of skippable exception types (subclasses included) and the skip limit, which must be greater than zero.
 
 ### How skip works
 
@@ -2220,11 +2220,11 @@ JdbcPagingItemReader<OrderRow> partitionReader(DataSource dataSource,
 Both live in `spring-batch-integration` and use Spring Integration channels over a broker (Kafka, RabbitMQ, JMS):
 
 - **Remote partitioning**: the manager sends partition descriptors (an `ExecutionContext` each); workers on other JVMs run a full worker step against the shared `JobRepository`. Only metadata travels over the broker. Configured with `@EnableBatchIntegration` and the `RemotePartitioningManagerStepBuilderFactory` / `RemotePartitioningWorkerStepBuilderFactory` builders.
-- **Remote chunking**: the manager reads items and sends **the items themselves** in chunks to workers, which process and write them and reply. Worth it only when processing is far more expensive than reading. Builders: `RemoteChunkingManagerStepBuilderFactory` / `RemoteChunkingWorkerBuilder`.
+- **Remote chunking**: the manager reads items and sends **the items themselves** in chunks to workers, which process and write them and reply. Worth it only when processing is far more expensive than reading. Builders: `RemoteChunkingManagerBuilder` (instantiated directly: `new RemoteChunkingManagerBuilder("managerStep", jobRepository).outputChannel(requests).inputChannel(replies).<I, O>chunk(100)...`) on the manager, and the injected `RemoteChunkingWorkerBuilder` on the workers.
 
 Prefer remote partitioning: less data over the wire and better restart semantics. Before either, consider simply running several CronJob pods, each with a different range as a job parameter.
 
-> **Version note.** The remote partitioning/chunking builder names are those documented for Spring Batch 5; Spring Batch 6 keeps remote step execution through Spring Integration, but check the 6.x reference ("Scaling and Parallel Processing") for renamed classes before wiring them.
+> **Version note.** The remote partitioning builders (`RemotePartitioningManagerStepBuilderFactory`, `RemotePartitioningWorkerStepBuilderFactory`, provided as beans by `@EnableBatchIntegration`) keep their Spring Batch 5 names in 6.x. For remote chunking, Spring Batch 6.1 (the version Boot 4.2 manages) deprecates `RemoteChunkingManagerStepBuilderFactory` and `RemoteChunkingManagerStepBuilder` for removal in 7.0, in favour of `RemoteChunkingManagerBuilder`, which builds the new chunk-oriented step (so its transaction manager also defaults to a resourceless one). On Spring Batch 6.0, `RemoteChunkingManagerBuilder` does not exist yet; use the factory there.
 
 ---
 
@@ -2347,7 +2347,7 @@ void mismatchingAmountIsRejected() {
 
 Test restartability explicitly for important jobs: make the writer fail on a chosen item the first time (a test double or a database constraint), run the job, assert `FAILED`, remove the cause, restart with the same parameters, and assert that the job completes and that items committed in the first run were not processed twice.
 
-> **Version note.** `JobOperatorTestUtils` replaces `JobLauncherTestUtils` in Spring Batch 6 (`startJob` / `startStep` instead of `launchJob` / `launchStep`). Check the `MetaDataInstanceFactory` Javadoc for the overloads available in your version.
+> **Version note.** `JobOperatorTestUtils` replaces `JobLauncherTestUtils` in Spring Batch 6 (`startJob` / `startStep` instead of `launchJob` / `launchStep`). `MetaDataInstanceFactory.createStepExecution(JobParameters)` (used above) and `createStepExecution(JobParameters, ExecutionContext)` remain available in Spring Batch 6.
 
 ---
 

@@ -5,7 +5,7 @@ It then covers how to *enforce* an architecture (ArchUnit, Spring Modulith verif
 
 It assumes the language features from [Java language](01-java-language.md) (records, sealed types, pattern matching), Spring basics from [Spring core and Boot](05-spring-core-and-boot.md), and persistence and messaging from [Spring data and messaging](07-spring-data-and-messaging.md). Splitting a system into services is in [Microservices with Spring Cloud](09-microservices-spring-cloud.md); this guide stays inside one deployable.
 
-> **Versions are a snapshot (December 2026):** Java 25 LTS, Spring Boot 4.x / Spring Framework 7.x, Spring Modulith 2.x (2.0 was the first line on Boot 4; later 2.x minors added features), ArchUnit 1.4.x, JMH 1.37, JUnit 6 (Jupiter API), Jackson 3, Testcontainers 2.x. At the time of writing the latest releases were Spring Boot 4.2 and Framework 7.1. Check each project's release notes before copying version-specific details.
+> **Versions are a snapshot (December 2026):** Java 25 LTS, Spring Boot 4.x / Spring Framework 7.x, Spring Modulith 2.x (2.0 was the first line on Boot 4; later 2.x minors added features), ArchUnit 1.5.x, JMH 1.37, JUnit 6 (Jupiter API), Jackson 3, Testcontainers 2.x. At the time of writing the latest releases were Spring Boot 4.2 and Framework 7.1. Check each project's release notes before copying version-specific details.
 
 ## Table of Contents
 
@@ -1307,7 +1307,7 @@ dependencies {
 }
 ```
 
-> **Version note:** Spring Modulith 2.0 (GA November 2025) is the first line built on Spring Boot 4 / Framework 7; 2.1 and 2.2 followed during 2026 (2.2 was the latest line we could confirm; pick the one whose docs list your Boot 4.x minor). Spring Modulith is not managed by the Spring Boot BOM, so import its own BOM. Check the [compatibility table in the reference docs](https://docs.spring.io/spring-modulith/reference/) for the line that matches your Boot version.
+> **Version note:** Spring Modulith 2.0 (GA November 2025) is the first line built on Spring Boot 4 / Framework 7; 2.1 and 2.2 followed during 2026 (2.2.0 is the latest stable release). Spring Modulith is not managed by the Spring Boot BOM, so import its own BOM. Pick the Modulith line released alongside your Boot 4.x minor; the release notes on [GitHub](https://github.com/spring-projects/spring-modulith/releases) name the Boot version each one is built against.
 
 ### What counts as a module
 
@@ -1395,7 +1395,7 @@ org.springframework.modulith.core.Violations:
 
 `verify()` is built on ArchUnit, so you can combine it with your own ArchUnit rules (section 15).
 
-> **Version note:** Spring Modulith 2.0 can also run the structural verification at application startup, not only in tests. Check the "Verifying Application Module Structure" chapter of the 2.x reference for the property that enables it; keeping the test is still recommended because it fails earlier.
+Since 2.0, Spring Modulith can also run the structural verification at application startup and abort the start on violations: add `spring-modulith-runtime` (runtime scope) and set `spring.modulith.runtime.verification-enabled=true` (default `false`). Keep the test anyway; it fails at build time instead of at deployment.
 
 ### Module APIs: calls or events
 
@@ -1520,7 +1520,9 @@ class PublicationMaintenance {
 }
 ```
 
-> **Version note:** Spring Modulith 2.0 reworked the registry: publications now have a lifecycle status (published, processing, completed, failed, resubmitted; later minors added more), a staleness monitor (`spring.modulith.events.staleness.*`) marks publications stuck in processing as failed, and `FailedEventPublications` replaces most uses of the 1.x `IncompleteEventPublications`. The table schema changed too, so upgrading from 1.x needs a migration. The method and option names above follow the 2.x reference; verify them against the version you use.
+`ResubmissionOptions.defaults()` resubmits in batches of 100 with no age limit or filter; refine it with `withBatchSize(…)`, `withMaxInFlight(…)`, `withMinAge(…)` and `withFilter(…)`.
+
+> **Version note:** Spring Modulith 2.0 reworked the registry. Each publication has an `EventPublication.Status`: `PUBLISHED`, `PROCESSING`, `COMPLETED`, `FAILED`, `RESUBMITTED`, plus `ABANDONED` since 2.2 (set by an `AbandonPolicy`, e.g. `spring.modulith.events.resubmission.abandon-after-attempts`). An optional staleness monitor marks publications stuck in `PUBLISHED`, `PROCESSING` or `RESUBMITTED` as `FAILED`; it is off until you set a non-zero duration under `spring.modulith.events.staleness.*`. `FailedEventPublications` (2.0) is the resubmission API; the 1.x `IncompleteEventPublications` is deprecated for removal since 2.2. The table gained `status`, `completion_attempts` and `last_resubmission_date` columns, so a 1.x table needs a migration (add the columns with Flyway/Liquibase using the 2.x schema in the reference appendix); the JDBC registry can keep the old layout temporarily with `spring.modulith.events.jdbc.use-legacy-structure=true`.
 
 Listener idempotency still matters: after a crash a publication may be delivered again, so make `invoices.createFor` safe to repeat (a unique constraint on `order_id`, or check-then-insert). See [Idempotent consumers](09-microservices-spring-cloud.md#10-distributed-data-patterns-saga-outbox-idempotency).
 
@@ -1584,7 +1586,7 @@ class OrderManagementIntegrationTests {
         orders.place(new PlaceOrder(UUID.randomUUID(), List.of(item("ABC-1", 1, "5.00"))));
 
         assertThat(events).contains(OrderPlaced.class)
-                .matching(OrderPlaced::total, new BigDecimal("5.00"));
+                .matchingValue(OrderPlaced::total, new BigDecimal("5.00"));
     }
 }
 ```
@@ -1645,8 +1647,8 @@ Output goes to `target/spring-modulith-docs` (Maven) or `build/spring-modulith-d
 
 ### Runtime support
 
-- **Actuator**: `spring-modulith-actuator` exposes an `applicationmodules` endpoint describing the module structure.
-- **Observability**: `spring-modulith-observability` creates tracing spans per module invocation, so traces show "orders -> inventory" rather than only class names (see [Observability](09-microservices-spring-cloud.md#8-observability-metrics-tracing-and-correlated-logs)).
+- **Actuator**: `spring-modulith-actuator` exposes a `modulith` endpoint (`/actuator/modulith`) describing the module structure.
+- **Observability**: `spring-modulith-observability-core` creates tracing spans per module invocation, so traces show "orders -> inventory" rather than only class names (see [Observability](09-microservices-spring-cloud.md#8-observability-metrics-tracing-and-correlated-logs)).
 - `spring-modulith-starter-insight` bundles both.
 
 ---
@@ -1658,17 +1660,17 @@ ArchUnit imports compiled classes and lets you write rules about packages, depen
 ```xml
 <dependency>
     <groupId>com.tngtech.archunit</groupId>
-    <artifactId>archunit-junit5</artifactId>
-    <version>1.4.1</version>               <!-- 1.4.1+ reads Java 25 class files -->
+    <artifactId>archunit-junit6</artifactId>   <!-- archunit-junit5 for JUnit 5 -->
+    <version>1.5.1</version>
     <scope>test</scope>
 </dependency>
 ```
 
 ```kotlin
-testImplementation("com.tngtech.archunit:archunit-junit5:1.4.1")
+testImplementation("com.tngtech.archunit:archunit-junit6:1.5.1")
 ```
 
-> **Version note:** ArchUnit must understand the class-file version you compile to; 1.4.1 added Java 25 support. Newer 1.x releases add support for later JDKs and JUnit versions, so upgrade ArchUnit when you upgrade the JDK.
+> **Version note:** ArchUnit must understand the class-file version you compile to: 1.4.1 added Java 25 support, 1.5.0 (August 2026) added Java 27 support and the `archunit-junit6` artifacts for JUnit 6, and 1.5.1 (September 2026) is the current release. Upgrade ArchUnit when you upgrade the JDK.
 
 ### Rule anatomy
 
@@ -2111,7 +2113,7 @@ Gradle, with the community `me.champeau.jmh` plugin (benchmarks go in `src/jmh/j
 ```kotlin
 plugins {
     java
-    id("me.champeau.jmh") version "0.7.3"
+    id("me.champeau.jmh") version "0.7.4"
 }
 
 jmh {
@@ -2128,7 +2130,7 @@ jmh {
 ./gradlew jmh                    # results in build/results/jmh/
 ```
 
-> **Version note:** JMH 1.37 (August 2023) was the latest JMH release we could confirm at the time of writing; a 1.38 had been discussed on the jmh-dev list. The Gradle plugin is a community project with its own release cadence; check its repository for the current version and Gradle 9 compatibility before copying.
+> **Version note:** JMH 1.37 (August 2023) is still the latest JMH release on Maven Central. The `me.champeau.jmh` plugin is a community project; 0.7.4 (October 2026) is the current version, is built with Gradle 9 and fixes Gradle 9 deprecations, so use it rather than 0.7.3 on Gradle 9.
 
 ### A benchmark
 
@@ -2795,10 +2797,10 @@ The last row is the honest cost. Apply the full treatment to the parts of the sy
 | Plain `@EventListener` across modules | A listener failure rolls back the publisher's transaction | `@ApplicationModuleListener` (after commit, new transaction, async) |
 | `@TransactionalEventListener` for critical side effects | Events lost on a crash between commit and listener | Spring Modulith event publication registry or an outbox |
 | Non-idempotent module listeners | Duplicate invoices after a registry resubmission | Unique constraints or processed-event checks |
-| Spring Modulith 1.x registry table after upgrading to 2.x | Startup or publication errors from the schema mismatch | Apply the 2.x schema migration from the Modulith upgrade notes |
+| Spring Modulith 1.x registry table after upgrading to 2.x | Startup or publication errors from the schema mismatch | Add the 2.x columns (`status`, `completion_attempts`, `last_resubmission_date`) with a migration, or temporarily set `spring.modulith.events.jdbc.use-legacy-structure=true` |
 | Async listeners without a configured executor in tests | Flaky module tests, assertions before the listener runs | Use `Scenario` (`andWaitForEventOfType`, `andWaitForStateChange`) instead of sleeps |
 | New ArchUnit rule fails with hundreds of violations | The rule gets disabled | `FreezingArchRule.freeze(rule)` and pay the violations down |
-| ArchUnit too old for the JDK | Errors about an unsupported class file major version (69 for Java 25) | ArchUnit 1.4.1+ for Java 25 |
+| ArchUnit too old for the JDK | Errors about an unsupported class file major version (69 for Java 25) | ArchUnit 1.4.1+ for Java 25, 1.5.0+ for Java 27 |
 | JPMS in a reflection-heavy Spring app | `InaccessibleObjectException` at run time | `opens` for framework modules, or use Modulith/ArchUnit for internal boundaries |
 | Log and rethrow | Same stack trace logged three times per error | Log once, where the exception is handled |
 | `ResponseStatusException` in domain or application code | Business logic coupled to HTTP; wrong behaviour for non-HTTP callers | Domain exceptions + `@RestControllerAdvice` mapping |
