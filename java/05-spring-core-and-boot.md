@@ -920,7 +920,7 @@ Fixes: move `place` to another bean, put `@Transactional` on the outer method, o
 
 ### Writing an aspect
 
-Add `spring-boot-starter-aop` (in Boot 4 the starter is named `spring-boot-starter-aspectj`; check the starter list for your version). Spring uses AspectJ's annotation syntax but its own proxy-based runtime.
+Add `spring-boot-starter-aspectj` (Boot 4 name; in Boot 3 it is `spring-boot-starter-aop`). Spring uses AspectJ's annotation syntax but its own proxy-based runtime.
 
 ```java
 package com.example.orders.support;
@@ -1068,7 +1068,7 @@ class PaymentClient {
 }
 ```
 
-These are in `org.springframework.resilience.annotation`. Check the exact attribute names against the Framework 7 reference for your version; for circuit breakers, rate limiters and bulkheads use Resilience4j ([Microservices](09-microservices-spring-cloud.md)).
+These are in `org.springframework.resilience.annotation`. `maxRetries` counts retries after the initial attempt (default 3, with a 1 second delay, retrying on any exception); the other attributes are `includes`, `excludes`, `predicate`, `delay`, `jitter`, `multiplier` and `maxDelay`. `@Retryable(SomeException.class)` is shorthand for `includes`. Instead of `@EnableResilientMethods` you can register `RetryAnnotationBeanPostProcessor` or `ConcurrencyLimitBeanPostProcessor` individually. For circuit breakers, rate limiters and bulkheads use Resilience4j ([Microservices](09-microservices-spring-cloud.md)).
 
 ### SpEL
 
@@ -1148,7 +1148,7 @@ A starter is a dependency-only artifact that pulls in a coherent set of librarie
 | `spring-boot-starter-test` | JUnit Jupiter, AssertJ, Mockito, Spring Test | same |
 | `spring-boot-starter-webmvc-test` etc. | Test slices for one technology | part of `spring-boot-starter-test` |
 
-Boot 4 introduced a starter for nearly every supported technology (including ones such as Flyway and Kafka that previously had none) and matching `-test` starters. Adding a library without its starter in Boot 4 may mean the auto-configuration module is missing, so prefer the starter. The old starter names still resolve in 4.0 but are deprecated; check the exact names in the Boot reference ("Build Systems > Starters") for your minor version.
+Boot 4 introduced a starter for nearly every supported technology (including ones such as Flyway and Kafka that previously had none) and matching `-test` starters. Adding a library without its starter in Boot 4 may mean the auto-configuration module is missing, so prefer the starter. Test starters follow the pattern `spring-boot-starter-<technology>-test` (for example `spring-boot-starter-webmvc-test`, `spring-boot-starter-kafka-test`) and bring `spring-boot-starter-test` in transitively. The old starter names (`spring-boot-starter-web`, `spring-boot-starter-oauth2-client`, `spring-boot-starter-oauth2-resource-server`, ...) still resolve but are deprecated and will be removed in a future release; the full list is in the Boot reference ("Build Systems > Starters").
 
 A minimal Maven setup (the parent provides plugin configuration and the BOM; see [Build tools](03-build-tools-maven-gradle.md) for BOM import without a parent):
 
@@ -1156,7 +1156,7 @@ A minimal Maven setup (the parent provides plugin configuration and the BOM; see
 <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>4.0.0</version>   <!-- use the latest 4.x patch -->
+    <version>4.2.0</version>   <!-- latest 4.x release as of December 2026 -->
 </parent>
 
 <properties>
@@ -1194,7 +1194,7 @@ Gradle (Kotlin DSL):
 ```kotlin
 plugins {
     java
-    id("org.springframework.boot") version "4.0.0"
+    id("org.springframework.boot") version "4.2.0"
     id("io.spring.dependency-management") version "1.1.7"   // or use platform(SpringBootPlugin.BOM_COORDINATES)
 }
 
@@ -1846,7 +1846,7 @@ The Paketo Java buildpack sets heap size with a memory calculator based on the c
 <plugin>
     <groupId>com.google.cloud.tools</groupId>
     <artifactId>jib-maven-plugin</artifactId>
-    <version>3.4.6</version>   <!-- check for the latest -->
+    <version>3.5.3</version>
     <configuration>
         <from><image>eclipse-temurin:25-jre</image></from>
         <to><image>registry.example.com/orders:${project.version}</image></to>
@@ -1937,8 +1937,8 @@ Gradle:
 
 ```kotlin
 plugins {
-    id("org.springframework.boot") version "4.0.0"
-    id("org.graalvm.buildtools.native") version "0.11.1"   // check for the latest
+    id("org.springframework.boot") version "4.2.0"
+    id("org.graalvm.buildtools.native") version "1.1.18"   // the Native Build Tools version Boot 4.2.0 manages
 }
 ```
 
@@ -2102,7 +2102,7 @@ Checklist:
 | `org.springframework.boot.loader.JarLauncher` in manifests | Pre-3.2 loader package | `org.springframework.boot.loader.launch.JarLauncher` |
 | "Fully executable" jar with embedded launch script (`<executable>true</executable>`) | Run jar as an init.d/systemd service | Run `java -jar` from a systemd unit or a container; dropped in Boot 4 |
 | Undertow (`spring-boot-starter-undertow`) | Alternative servlet container | Not supported in Boot 4; use Tomcat or Jetty |
-| Spring Retry (`@EnableRetry`, `org.springframework.retry`) | Separate retry project | Still maintained for existing code; Framework 7 has `@Retryable` built in |
+| Spring Retry (`@EnableRetry`, `org.springframework.retry`) | Separate retry project | Framework 7's built-in `@Retryable`; Boot 4 no longer manages the Spring Retry version, so existing users must declare it explicitly |
 | `@EnableGlobalMethodSecurity`, `WebSecurityConfigurerAdapter` | Old security config | See [Spring Web and Security](06-spring-web-and-security.md#23-legacy-you-will-still-see) |
 
 ---
@@ -2239,6 +2239,7 @@ java -XX:AOTCache=app.aot -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError -j
 - [Spring Framework reference: Core Technologies](https://docs.spring.io/spring-framework/reference/core.html)
 - [Spring Framework reference: The IoC Container](https://docs.spring.io/spring-framework/reference/core/beans.html)
 - [Spring Framework reference: Aspect Oriented Programming](https://docs.spring.io/spring-framework/reference/core/aop.html)
+- [Spring Framework reference: Programmatic Bean Registration (BeanRegistrar)](https://docs.spring.io/spring-framework/reference/core/beans/java/programmatic-bean-registration.html)
 - [Spring Framework reference: Resilience features](https://docs.spring.io/spring-framework/reference/core/resilience.html)
 - [Spring Boot reference documentation](https://docs.spring.io/spring-boot/index.html)
 - [Spring Boot: Externalized Configuration](https://docs.spring.io/spring-boot/reference/features/external-config.html)

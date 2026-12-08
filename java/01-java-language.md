@@ -42,7 +42,7 @@ Versions are a snapshot as of December 2026: the baseline is **Java 25 LTS** (Se
 | Term | Meaning |
 |---|---|
 | Feature release | A new Java version every March and September (Java 22, 23, 24, 25, 26 ...) |
-| LTS (Long-Term Support) | Every fourth feature release (8, 11, 17, 21, **25**) gets years of updates from vendors; production systems usually stay on an LTS |
+| LTS (Long-Term Support) | One release every two years since 17 (every fourth feature release: 17, 21, **25**; earlier LTS: 8, 11) gets years of updates from vendors; production systems usually stay on an LTS |
 | Preview feature | Fully specified but not final; must be enabled with `--enable-preview` at compile *and* run time, may change or be removed |
 | Incubator module | An API in a `jdk.incubator.*` module (e.g. the Vector API); experimental, opt-in with `--add-modules` |
 | JEP | JDK Enhancement Proposal; every feature has a number (e.g. JEP 444 = virtual threads) on openjdk.org |
@@ -1029,7 +1029,7 @@ String handle(OrderEvent event) {
 
 ### Primitive patterns (preview in Java 25)
 
-JEP 507 (third preview in Java 25) extends patterns to primitive types, e.g. `case int i when i > 0` on an `int` selector, or `if (longValue instanceof int i)` to test for a lossless conversion. It requires `--enable-preview`; do not rely on it in production code.
+JEP 507 (third preview in Java 25) extends patterns to primitive types, e.g. `case int i when i > 0` on an `int` selector, or `if (longValue instanceof int i)` to test for a lossless conversion. It is still preview in Java 26 (JEP 530, fourth preview). It requires `--enable-preview`; do not rely on it in production code.
 
 ---
 
@@ -2132,7 +2132,7 @@ Recognizing *when* something arrived helps you read older code and know what is 
 | Scoped values | 25 | See [Concurrency and the JVM](02-concurrency-and-jvm.md#12-scoped-values) |
 | Key Derivation Function API | 25 | `javax.crypto.KDF` |
 | Structured concurrency | preview (25) | |
-| Stable values | preview (25) | Lazily initialized constants |
+| Stable values | preview (25) | Lazily initialized constants; renamed `LazyConstant` in 26 (still preview) |
 | Vector API | incubator (25) | SIMD computations |
 
 ### Platform and tooling

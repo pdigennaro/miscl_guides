@@ -3,7 +3,7 @@
 A microservice architecture splits one application into several independently deployable services that talk over the network. Spring Boot gives you the individual service; **Spring Cloud** is the family of projects that deals with what happens *between* services: finding each other, routing, shared configuration, failure handling, messaging and tracing a request across process boundaries.
 This guide covers the architectural trade-offs first, then service discovery, declarative HTTP clients, Spring Cloud Gateway, Spring Cloud Config, resilience with Resilience4j, observability with Micrometer and OpenTelemetry, Spring Cloud Stream, distributed data patterns (saga, outbox, idempotency) and running the result on Kubernetes.
 
-It builds on the orders service used throughout the series. It assumes Spring Boot basics from [Spring core and Boot](05-spring-core-and-boot.md), REST and `RestClient` from [Spring web and security](06-spring-web-and-security.md), and transactions, Kafka and the outbox table from [Spring data and messaging](07-spring-data-and-messaging.md). Versions are a **snapshot as of December 2026**: Java 25 LTS, Spring Boot 4.x, Spring Framework 7.x, Spring Cloud 2025.x (2025.1 "Oakwood" is the train for Boot 4.0), Resilience4j 2.x, Micrometer 1.16+/Micrometer Tracing 1.6+. Check the release notes before copying coordinates.
+It builds on the orders service used throughout the series. It assumes Spring Boot basics from [Spring core and Boot](05-spring-core-and-boot.md), REST and `RestClient` from [Spring web and security](06-spring-web-and-security.md), and transactions, Kafka and the outbox table from [Spring data and messaging](07-spring-data-and-messaging.md). Versions are a **snapshot as of December 2026**: Java 25 LTS, Spring Boot 4.x, Spring Framework 7.x, Spring Cloud 2025.1 "Oakwood" (the train for Boot 4.0 and 4.1; 2026.0 "Paddington", released November 2026, is the train for Boot 4.2), Resilience4j 2.4+, Micrometer 1.16+/Micrometer Tracing 1.6+. Check the release notes before copying coordinates.
 
 ## Table of Contents
 
@@ -149,14 +149,15 @@ Spring Cloud is a set of projects (Gateway, Config, Netflix, OpenFeign, Stream, 
 | 2023.0.x | Leyton | 3.2, 3.3 |
 | 2024.0.x | Moorgate | 3.4 |
 | 2025.0.x | Northfields | 3.5 |
-| 2025.1.x | Oakwood | 4.0 |
+| 2025.1.x | Oakwood | 4.0, 4.1 (4.1 from 2025.1.2) |
+| 2026.0.x | Paddington | 4.2 |
 
 Always import the BOM and never hard-code individual Spring Cloud artifact versions:
 
 ```xml
 <properties>
     <java.version>25</java.version>
-    <spring-cloud.version>2025.1.0</spring-cloud.version>
+    <spring-cloud.version>2025.1.5</spring-cloud.version>
 </properties>
 
 <dependencyManagement>
@@ -176,14 +177,14 @@ Gradle Kotlin DSL equivalent (see [Build tools](03-build-tools-maven-gradle.md) 
 
 ```kotlin
 dependencies {
-    implementation(platform("org.springframework.cloud:spring-cloud-dependencies:2025.1.0"))
+    implementation(platform("org.springframework.cloud:spring-cloud-dependencies:2025.1.5"))
     implementation("org.springframework.cloud:spring-cloud-starter-gateway-server-webflux")
 }
 ```
 
-If you put the train in a version catalog, keep one entry (`spring-cloud = "2025.1.0"`) and let the BOM pick every module version.
+If you put the train in a version catalog, keep one entry (`spring-cloud = "2025.1.5"`) and let the BOM pick every module version. On Boot 4.2, use the 2026.0.x train instead.
 
-> Spring Boot 4 split its auto-configuration into many smaller modules and renamed several starters (for example `spring-boot-starter-web` became `spring-boot-starter-webmvc`, with the old name kept as a deprecated alias for a while). This guide uses the Boot 4 names; if a starter name does not resolve, check the Boot 4 migration guide. Starter details are in [Spring core and Boot](05-spring-core-and-boot.md).
+> Spring Boot 4 split its auto-configuration into many smaller modules and renamed several starters (for example `spring-boot-starter-web` became `spring-boot-starter-webmvc`, with the old name kept as a deprecated alias for a while). This guide uses the Boot 4 names; the Boot 4 migration guide lists every renamed starter. Starter details are in [Spring core and Boot](05-spring-core-and-boot.md).
 
 ### What you probably do not need
 
@@ -308,7 +309,7 @@ class LoadBalancedClientConfig {
     @Bean
     @LoadBalanced
     RestClient.Builder loadBalancedRestClientBuilder(
-            org.springframework.boot.autoconfigure.web.client.RestClientBuilderConfigurer configurer) {
+            org.springframework.boot.restclient.autoconfigure.RestClientBuilderConfigurer configurer) {
         return configurer.configure(RestClient.builder());
     }
 }
@@ -484,18 +485,19 @@ class HttpServicesConfig {
 ```
 
 ```yaml
-# Property names for groups as of Boot 4.0; verify against the Boot reference for your version.
+# Per-group properties: spring.http.serviceclient.<group>.* (Boot 4)
 spring:
   http:
     serviceclient:
       customers:
         base-url: http://customers-service
+        connect-timeout: 1s
         read-timeout: 3s
       payments:
         base-url: http://payments-service
 ```
 
-> The group configuration API and property prefix are new in Framework 7 / Boot 4 and changed during the milestones. If the properties above do not bind in your version, fall back to the explicit `HttpServiceProxyFactory` bean shown earlier, which is stable.
+> The group configuration API and the `spring.http.serviceclient.<group>` prefix are new in Framework 7 / Boot 4 (some pre-release articles show an older `spring.http.client.service.group.*` form, which does not apply to the GA releases). Defaults for all HTTP clients go under `spring.http.clients.*` (the Boot 3.4/3.5 `spring.http.client.*` prefix is deprecated). The explicit `HttpServiceProxyFactory` bean shown earlier still works when you need full control.
 
 ### Error handling
 
@@ -531,7 +533,7 @@ Two headers matter on internal calls:
 
 - **Trace context** (`traceparent`): added automatically when the `RestClient.Builder` comes from Spring Boot (it is instrumented by Micrometer Observation). A builder you create with `RestClient.builder()` yourself is **not** instrumented, and traces break at that hop. Inject the Boot-provided builder, or build your own through `RestClientBuilderConfigurer` as in section 3 (see the pitfall in section 15).
 
-> `RestClientBuilderConfigurer` lives in `org.springframework.boot.autoconfigure.web.client` in Boot 3.x. Boot 4 moved HTTP client auto-configuration into separate modules, so the package may differ; let your IDE resolve the import.
+> `RestClientBuilderConfigurer` lives in `org.springframework.boot.autoconfigure.web.client` in Boot 3.x. Boot 4 moved HTTP client auto-configuration into separate modules; the class is now `org.springframework.boot.restclient.autoconfigure.RestClientBuilderConfigurer` (module `spring-boot-restclient`).
 - **Authentication**: forward the user's token (token relay) or use client credentials for service-to-service calls. See [Spring web and security](06-spring-web-and-security.md) for OAuth2 client configuration.
 
 ---
@@ -680,7 +682,7 @@ class MvcRoutesConfig {
 }
 ```
 
-> The Server MVC Java DSL has changed between minor versions (for example `http(uri)` versus `http()` plus a `uri(...)` before-filter). If a static import does not resolve, check the Gateway reference for your train.
+> The Server MVC Java DSL changed between minor versions: `http(String)` and `http(URI)` are deprecated since Gateway 4.1.7. Use the no-argument `http()` handler with either the `lb(...)` filter or a `before(uri(...))` filter, as above.
 
 ### Custom global filter (WebFlux)
 
@@ -952,12 +954,12 @@ Timeouts are the foundation: every other pattern assumes calls eventually end. S
 
 | Option | Use when |
 |---|---|
-| **Resilience4j Spring Boot integration** (`resilience4j-spring-boot3`, annotations + YAML) | The default for most services: full feature set, per-instance config, metrics |
+| **Resilience4j Spring Boot integration** (`resilience4j-spring-boot4` on Boot 4, annotations + YAML) | The default for most services: full feature set, per-instance config, metrics |
 | **Spring Cloud Circuit Breaker** (`spring-cloud-starter-circuitbreaker-resilience4j`, `CircuitBreakerFactory`) | You want a vendor-neutral programmatic API, or the gateway's `CircuitBreaker` filter |
 | **Spring Framework 7 core resilience** (`@Retryable`, `@ConcurrencyLimit`, `RetryTemplate` in `spring-core`) | Simple retry or concurrency limits without an extra library |
 | Spring Retry (`spring-retry`) | Legacy; superseded by Framework 7's built-in retry |
 
-> Artifact naming for Boot 4: Resilience4j publishes Boot integration modules per Boot generation (`resilience4j-spring-boot2`, `resilience4j-spring-boot3`). Check the Resilience4j release notes for a Boot 4 specific module before choosing coordinates; the annotations and YAML shown below are the same across modules. The annotations need AspectJ support (`spring-boot-starter-aop` in Boot 3, renamed `spring-boot-starter-aspectj` in Boot 4).
+> Artifact naming for Boot 4: Resilience4j publishes Boot integration modules per Boot generation (`resilience4j-spring-boot2`, `resilience4j-spring-boot3`, and `resilience4j-spring-boot4`, added in Resilience4j 2.4.0 in March 2026). On Boot 4 use `io.github.resilience4j:resilience4j-spring-boot4`; the annotations and YAML shown below are the same across modules. The annotations need AspectJ support (`spring-boot-starter-aop` in Boot 3, renamed `spring-boot-starter-aspectj` in Boot 4).
 
 ### Annotations on a service method
 
@@ -1146,7 +1148,7 @@ class ResilienceConfig { }
 @Service
 class ShippingLabelService {
 
-    // Attribute names per Framework 7.0 (org.springframework.resilience.annotation).
+    // org.springframework.resilience.annotation.Retryable; maxRetries counts retries after the first call.
     @Retryable(includes = ResourceAccessException.class, maxRetries = 3, delay = 200, multiplier = 2)
     Label createLabel(OrderId orderId) { /* remote call */ }
 
@@ -1157,7 +1159,7 @@ class ShippingLabelService {
 }
 ```
 
-> These annotations are new in Framework 7; check the reference for exact attribute names in your version. They do not include a circuit breaker; use Resilience4j for that.
+> These annotations are new in Framework 7 (package `org.springframework.resilience.annotation`). Without explicit attributes, `@Retryable` retries any exception up to 3 times with a 1-second delay; `jitter` and `maxDelay` are also available. They do not include a circuit breaker; use Resilience4j for that.
 
 ### Virtual threads and resilience
 
@@ -1198,19 +1200,14 @@ The **Micrometer Observation API** ties them together: you instrument once (`Obs
     <artifactId>micrometer-registry-prometheus</artifactId>
 </dependency>
 
-<!-- Tracing: Micrometer Tracing API bridged to the OpenTelemetry SDK -->
+<!-- Tracing: Micrometer Tracing bridged to the OpenTelemetry SDK, exported via OTLP -->
 <dependency>
-    <groupId>io.micrometer</groupId>
-    <artifactId>micrometer-tracing-bridge-otel</artifactId>
-</dependency>
-<!-- Export spans via OTLP to a collector -->
-<dependency>
-    <groupId>io.opentelemetry</groupId>
-    <artifactId>opentelemetry-exporter-otlp</artifactId>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-opentelemetry</artifactId>
 </dependency>
 ```
 
-> Spring Boot 4 also offers a `spring-boot-starter-opentelemetry` that bundles the OpenTelemetry bridge and OTLP exporters. Either approach works; versions are managed by the Boot BOM, so do not specify them.
+> In Boot 4, `spring-boot-starter-opentelemetry` is the documented way to get tracing with OpenTelemetry and OTLP export: it brings `micrometer-tracing-bridge-otel`, `micrometer-registry-otlp` and Boot's OpenTelemetry SDK auto-configuration (in Boot 3.x you added `micrometer-tracing-bridge-otel` and `opentelemetry-exporter-otlp` yourself). Versions are managed by the Boot BOM, so do not specify them.
 
 ### Configuration
 
@@ -1233,12 +1230,14 @@ management:
   tracing:
     sampling:
       probability: 0.1                    # 10% of traces; default is 0.1. Use 1.0 locally.
-  otlp:
+  opentelemetry:
     tracing:
-      endpoint: http://otel-collector:4318/v1/traces
+      export:
+        otlp:
+          endpoint: http://otel-collector:4318/v1/traces
 ```
 
-> **Property names:** `management.otlp.tracing.endpoint` is the Boot 3.x name. Boot 4 regrouped OpenTelemetry settings (under `management.opentelemetry.*`); if the property shows as unknown in your IDE, check the Boot 4 "Observability" reference and the configuration changelog. `management.tracing.sampling.probability` is unchanged.
+> **Property names:** `management.otlp.tracing.endpoint` is the Boot 3.x name. Boot 4 moved it to `management.opentelemetry.tracing.export.otlp.endpoint` (logs use `management.opentelemetry.logging.export.otlp.endpoint`, metrics `management.otlp.metrics.export.url`; Boot 4.2 adds a shared `management.opentelemetry.otlp.endpoint` for all signals, and the standard `OTEL_EXPORTER_OTLP_*` environment variables are mapped too). `management.tracing.sampling.probability` is unchanged.
 
 Common production setup: services export OTLP to an **OpenTelemetry Collector** sidecar or daemonset; the collector batches, samples (tail sampling), enriches with Kubernetes metadata and forwards to the backends. Services then do not need to know about the vendor.
 
@@ -1511,7 +1510,7 @@ class PaymentEventsHandlerTest {
 }
 ```
 
-`TestChannelBinderConfiguration` comes from `spring-cloud-stream` test-jar (`spring-cloud-stream-test-binder` artifact in recent versions). For broker-level behaviour (partitioning, DLQ), test against real Kafka with Testcontainers.
+`TestChannelBinderConfiguration` comes from the `org.springframework.cloud:spring-cloud-stream-test-binder` artifact (test scope). For broker-level behaviour (partitioning, DLQ), test against real Kafka with Testcontainers.
 
 ---
 
@@ -1887,7 +1886,7 @@ metadata:
 data:
   ORDERS_MAXITEMSPERORDER: "50"
   SPRING_CLOUD_STREAM_KAFKA_BINDER_BROKERS: "kafka.messaging:9092"
-  MANAGEMENT_OTLP_TRACING_ENDPOINT: "http://otel-collector.observability:4318/v1/traces"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: "http://otel-collector.observability:4318/v1/traces"
 ```
 
 ### Service-to-service calls on Kubernetes
@@ -2145,7 +2144,7 @@ resilience4j.circuitbreaker.instances.customers:
 | Limit concurrency to a dependency | `@Bulkhead` / `@ConcurrencyLimit` |
 | Respect a downstream quota | `@RateLimiter` |
 | Metrics | Micrometer + `micrometer-registry-prometheus`, `/actuator/prometheus` |
-| Distributed tracing | `micrometer-tracing-bridge-otel` + OTLP exporter |
+| Distributed tracing | `spring-boot-starter-opentelemetry` (Micrometer Tracing OTel bridge + OTLP export) |
 | Logs with trace IDs | Default correlation pattern or `logging.structured.format.console=ecs` |
 | Events between services | Spring Cloud Stream functional beans + `StreamBridge` |
 | Reliable event publishing | Transactional outbox + relay (polling or Debezium) |
@@ -2171,7 +2170,7 @@ resilience4j.circuitbreaker.instances.customers:
 - [Spring Cloud Contract reference](https://docs.spring.io/spring-cloud-contract/reference/)
 - [Spring Framework: HTTP interface clients](https://docs.spring.io/spring-framework/reference/integration/rest-clients.html)
 - [Spring Boot reference: Actuator and observability](https://docs.spring.io/spring-boot/reference/actuator/index.html)
-- [Spring Boot reference: Kubernetes probes and deployment](https://docs.spring.io/spring-boot/how-to/deployment/cloud.html)
+- [Spring Boot how-to: Deploying to the Cloud (Kubernetes)](https://docs.spring.io/spring-boot/how-to/deployment/cloud.html)
 - [Resilience4j documentation](https://resilience4j.readme.io/docs)
 - [Micrometer documentation](https://docs.micrometer.io/micrometer/reference/)
 - [Micrometer Tracing documentation](https://docs.micrometer.io/tracing/reference/)

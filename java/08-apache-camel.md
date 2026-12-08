@@ -3,7 +3,7 @@
 Apache Camel is an integration framework: it moves and transforms messages between systems (files, HTTP APIs, Kafka, JMS queues, databases, SaaS products) using **routes** built from the Enterprise Integration Patterns (EIPs) catalogue. It ships more than 300 components, so the code you write is mostly the flow ("read from here, split, enrich, route by content, send there, retry on failure"), not the client code for each system.
 This guide covers Camel's core concepts, the Java DSL (and the YAML DSL briefly), the common EIPs, the components you will use most, data formats, error handling, running Camel inside Spring Boot, testing routes, and Camel JBang for prototyping. Examples route the `OrderPlaced` events of the **orders service** (`com.example.orders`) used throughout the series; producing and consuming those events with plain Spring is in [Spring data and messaging](07-spring-data-and-messaging.md).
 
-> **Versions are a snapshot (December 2026):** Camel 4.x (use the latest LTS line), Java 25 LTS (Camel 4 requires Java 17+), Spring Boot 4.x via Camel Spring Boot, JUnit Jupiter. Camel Spring Boot releases track specific Spring Boot lines, so always check the Camel Spring Boot release notes for which Camel version supports your Spring Boot version before upgrading either.
+> **Versions are a snapshot (December 2026):** Camel 4.22 LTS (4.22.3 at the time of writing; Java 17, 21 and 25), Java 25 LTS, Spring Boot 4.x via Camel Spring Boot, JUnit Jupiter 6. Camel Spring Boot releases track specific Spring Boot lines: Camel 4.19 was the first release on Spring Boot 4 (and dropped Spring Boot 3), 4.18 LTS is the last line on Spring Boot 3.5, and 4.22 builds against Spring Boot 4.1. Check the Camel Spring Boot release notes before upgrading either.
 
 ## Table of Contents
 
@@ -179,8 +179,8 @@ Camel modules are versioned together; import a BOM rather than versioning each a
         <artifactId>camel-platform-http-starter</artifactId>
     </dependency>
     <dependency>
-        <groupId>org.apache.camel.springboot</groupId>
-        <artifactId>camel-test-spring-junit5</artifactId>
+        <groupId>org.apache.camel</groupId>              <!-- core group id, managed by the Camel Spring Boot BOM -->
+        <artifactId>camel-test-spring-junit6</artifactId>
         <scope>test</scope>
     </dependency>
 </dependencies>
@@ -195,13 +195,13 @@ dependencies {
     implementation("org.apache.camel.springboot:camel-jackson-starter")
     implementation("org.apache.camel.springboot:camel-http-starter")
     implementation("org.apache.camel.springboot:camel-platform-http-starter")
-    testImplementation("org.apache.camel.springboot:camel-test-spring-junit5")
+    testImplementation("org.apache.camel:camel-test-spring-junit6")
 }
 ```
 
-For plain Java (no Spring) use the `org.apache.camel:camel-bom` BOM and plain component artifacts (`camel-main`, `camel-kafka`, `camel-jackson`, `camel-test-junit5`).
+For plain Java (no Spring) use the `org.apache.camel:camel-bom` BOM and plain component artifacts (`camel-main`, `camel-kafka`, `camel-jackson`, `camel-test-junit6`).
 
-> **Version note.** Camel's JUnit test modules are named after JUnit 5 (`camel-test-junit5`, `camel-test-spring-junit5`). Newer Camel releases may add modules aligned with JUnit 6; check the Camel testing docs for the current artifact names.
+Camel's test modules come in JUnit 5 and JUnit 6 flavours: `camel-test-junit5`/`-junit6` (plain Camel), `camel-test-main-junit5`/`-junit6` (Camel Main) and `camel-test-spring-junit5`/`-junit6` (Spring and Spring Boot). The JUnit 6 modules appeared in Camel 4.17 and are the ones to use with Spring Boot 4 (the Camel Spring Boot BOM manages `camel-test-spring-junit6`); the JUnit 5 modules are still published and pinned to JUnit 5. The only code difference is the package (`org.apache.camel.test.junit6`, `org.apache.camel.test.spring.junit6` instead of `...junit5`).
 
 ### Standalone with Camel Main
 
@@ -720,7 +720,7 @@ from("direct:stock-check").routeId("stock-check")
     .end();
 ```
 
-> **Version note.** The throttler changed in Camel 4.x: it now defaults to limiting *concurrent* requests, and the classic "N requests per time period" behaviour is selected with `totalRequestsMode()`. Check the Throttle EIP page for your exact version before relying on either mode.
+The Throttle EIP has two modes. `totalRequestsMode()` (the default) allows at most N exchanges per time period (`timePeriodMillis`, default 1 second); `concurrentRequestsMode()` instead limits how many exchanges are in flight at the same time. Camel 4.3 briefly switched the throttler to concurrent requests only; since 4.4 both modes exist and total-requests is the default again. Spelling the mode out, as above, keeps the intent clear.
 
 ---
 
@@ -937,7 +937,7 @@ from("kafka:orders.placed").routeId("typed-intake")
     .to("direct:route-by-value");
 ```
 
-On Spring Boot, `camel-jackson` can reuse the application's `ObjectMapper` (so Java time and naming settings match) via `camel.dataformat.jackson.auto-discover-object-mapper=true`. Camel 4 targets Jackson 2 in `camel-jackson`; Spring Boot 4 defaults to Jackson 3, so the two mappers may differ. Check whether your Camel version offers a Jackson 3 data format before relying on shared configuration.
+On Spring Boot, `camel-jackson` can reuse the application's `ObjectMapper` (so Java time and naming settings match) via `camel.dataformat.jackson.auto-discover-object-mapper=true`. `camel-jackson` uses Jackson 2, while Spring Boot 4 defaults to Jackson 3, so the two mappers differ. Since Camel 4.19 there is a Jackson 3 data format, `camel-jackson3` (Spring Boot starter `camel-jackson3-starter`, plus `camel-jackson3xml`, `camel-jackson3-avro`, `camel-jackson3-protobuf`). It keeps the same DSL (`.marshal().jackson()`, `.json(JsonLibrary.Jackson, ...)`) but its `JacksonDataFormat` lives in `org.apache.camel.component.jackson3`, and Jackson types such as `DeserializationFeature` come from the Jackson 3 `tools.jackson.*` packages (the parse exception to catch is `tools.jackson.core.JacksonException` rather than `com.fasterxml.jackson.core.JsonProcessingException`). Pick `camel-jackson3` to share configuration with a Boot 4 application; the examples here use `camel-jackson` (Jackson 2).
 
 ### Bindy: CSV to records
 
@@ -1190,7 +1190,7 @@ orders:
     enabled: true
 ```
 
-> **Version note.** Older Camel Spring Boot releases used the `camel.springboot.*` prefix for context-level options (for example `camel.springboot.name`, `camel.springboot.main-run-controller`); newer 4.x releases use `camel.main.*` for the same options. Use the property names your IDE suggests from the starter's metadata, and check the Camel Spring Boot upgrade guide when you change versions.
+Context-level options use the `camel.main.*` prefix, the same keys as Camel Main and Camel Quarkus. Older Camel Spring Boot releases used `camel.springboot.*` (for example `camel.springboot.name`); that prefix was deprecated during 4.x and removed in Camel 4.13, so rename such keys to `camel.main.*` when upgrading (the Camel Upgrade Recipes can rewrite them automatically).
 
 Spring properties are available in routes as `{{...}}` placeholders:
 
@@ -1205,7 +1205,7 @@ from("direct:route-by-value").routeId("route-by-value")
 
 ### Keeping the JVM alive
 
-A Spring Boot app with a web server stays up on its own. A non-web integration app whose only work is Camel routes needs Camel to keep the main thread alive: set the main-run-controller option (`camel.main.run-controller=true` or `camel.springboot.main-run-controller=true` depending on version), or include `spring-boot-starter-web`/actuator.
+A Spring Boot app with a web server stays up on its own. A non-web integration app whose only work is Camel routes needs Camel to keep the main thread alive: set `camel.main.run-controller=true` (the older `camel.main.main-run-controller` spelling is deprecated, and `camel.springboot.main-run-controller` was removed in 4.13), or include a web server (`spring-boot-starter-webmvc` in Boot 4, `spring-boot-starter-web` in Boot 3).
 
 ### Calling routes from Spring code
 
@@ -1258,14 +1258,14 @@ public class ApprovalRoutes extends RouteBuilder {
 | Route management | Camel's actuator endpoint (`camelroutes`) lists routes and their state; expose it with `management.endpoints.web.exposure.include` |
 | Metrics | `camel-micrometer-starter` publishes route and exchange metrics to Micrometer (and on to Prometheus) |
 | Tracing | `camel-observation-starter` (Micrometer Observation) or `camel-opentelemetry-starter` create spans per route/endpoint and propagate context through Kafka/JMS/HTTP headers |
-| Logging correlation | MDC logging (`camel.main.use-mdc-logging=true`) adds `camel.exchangeId`, `camel.routeId` to log lines |
+| Logging correlation | The `camel-mdc` component (`camel.mdc.enabled=true`) adds `camel.exchangeId`, `camel.routeId` and similar keys to log lines; the older `camel.main.use-mdc-logging=true` still works but is deprecated since Camel 4.19 |
 | Developer console | `camel-console-starter` adds a dev console with route statistics (also used by Camel JBang) |
 
 Metrics, tracing and correlated logs across services are covered in [Microservices](09-microservices-spring-cloud.md).
 
 ### Threading and virtual threads
 
-Consumers own their threads (Kafka `consumersCount`, JMS `concurrentConsumers`, file polling thread), and EIPs with `parallelProcessing()` use thread pools from Camel's `ExecutorServiceManager` (configure with `threadPoolProfile`s). Camel 4 can use virtual threads for its thread pools when enabled through a JVM system property (`-Dcamel.threads.virtual.enabled=true` at the time of writing; see [Concurrency and JVM](02-concurrency-and-jvm.md) for virtual threads themselves). Check the Camel docs for your version before relying on it.
+Consumers own their threads (Kafka `consumersCount`, JMS `concurrentConsumers`, file polling thread), and EIPs with `parallelProcessing()` use thread pools from Camel's `ExecutorServiceManager` (configure with `threadPoolProfile`s). Camel 4 can use virtual threads for its thread pools on Java 21+ when the JVM system property `camel.threads.virtual.enabled` is `true` (`-Dcamel.threads.virtual.enabled=true`; Camel Main also accepts `camel.main.virtual-threads-enabled=true`). See [Concurrency and JVM](02-concurrency-and-jvm.md) for virtual threads themselves.
 
 ### Graceful shutdown
 
@@ -1419,7 +1419,7 @@ MockEndpoint.assertIsSatisfied(context);                     // all mocks in the
 
 ### Plain JUnit with `CamelTestSupport`
 
-`camel-test-junit5` provides `CamelTestSupport`, which starts a fresh `CamelContext` per test class with the routes you return:
+`camel-test-junit6` (or `camel-test-junit5`) provides `CamelTestSupport`, which starts a fresh `CamelContext` per test class with the routes you return:
 
 ```java
 class RouteByValueTest extends CamelTestSupport {
@@ -1456,7 +1456,7 @@ class RouteByValueTest extends CamelTestSupport {
 
 `template` (a `ProducerTemplate`) and `context` are provided by the base class. Hard-coding `mock:` endpoints in production routes is a smell; for real routes use AdviceWith to swap endpoints instead (below).
 
-> **Version note.** Camel 4.x has been refactoring `CamelTestSupport`: later releases move several overridable flags (such as `isUseAdviceWith()`) into a configuration object set up in `configureTest(...)`/`TestExecutionConfiguration`, and expose `context()`/`template()` accessors. The older overrides still work in many 4.x versions but may be deprecated; follow the Camel testing docs for your version.
+`context()` and `template()` accessors are also available. Since Camel 4.7 the old flag overrides on `CamelTestSupport` (`isUseAdviceWith()`, `isMockEndpoints()`, `useJmx()` and similar) are deprecated; since 4.9 test behaviour is configured by overriding `configureTest(TestExecutionConfiguration)` and context behaviour by overriding `configureContext(CamelContextConfiguration)`, as in the next example. The deprecated overrides still work in 4.22.
 
 ### AdviceWith: changing a real route for a test
 
@@ -1466,8 +1466,9 @@ AdviceWith rewrites a route before it starts: replace the consumer, mock or inte
 class OrderIntakeAdviceTest extends CamelTestSupport {
 
     @Override
-    public boolean isUseAdviceWith() {
-        return true;                                   // context is not started automatically
+    public void configureTest(TestExecutionConfiguration testExecutionConfiguration) {
+        super.configureTest(testExecutionConfiguration);
+        testExecutionConfiguration.withUseAdviceWith(true);   // context is not started automatically
     }
 
     @Override
@@ -1512,7 +1513,7 @@ Give important steps IDs (`.to("http://...").id("call-inventory")`) so tests can
 
 ### Spring Boot tests
 
-`camel-test-spring-junit5` integrates with `@SpringBootTest`:
+`camel-test-spring-junit6` integrates with `@SpringBootTest`:
 
 ```java
 @CamelSpringBootTest
@@ -1606,7 +1607,7 @@ jbang app install camel@apache/camel
 
 camel --version
 # Pin a Camel version for a run
-camel run hello.camel.yaml --camel-version=4.14.0
+camel run hello.camel.yaml --camel-version=4.22.3
 ```
 
 ### Create and run routes
@@ -1646,7 +1647,7 @@ public class OrderRoute extends RouteBuilder {
 | `camel catalog component` | List components; `--filter` to search |
 | `camel dependency list` | Dependencies the routes need |
 
-Newer 4.x versions also provide `camel infra run <service>` to start local infrastructure (Kafka, PostgreSQL, ActiveMQ) for development; run `camel --help` to see the commands your version supports.
+`camel infra run <service>` starts local infrastructure for development (for example `camel infra run kafka`), using Camel's Testcontainers-based test-infra; `camel infra list` shows the available services, and `camel infra ps`, `camel infra stop <service>` and `camel infra log <service>` manage them. See "Dev Services" in the Camel JBang docs.
 
 ### Export to a project
 
@@ -1673,9 +1674,9 @@ The export generates the build file with the right starters/extensions and copie
 | `rest().post().route()...endRest()` | `rest().post().to("direct:x")` with a separate route (inline route definitions removed in 3.x/4) |
 | `RouteDefinition.adviceWith(context, new AdviceWithRouteBuilder() {...})` | `AdviceWith.adviceWith(context, "routeId", a -> {...})` |
 | `javax.*` (JMS, servlet, JAXB) | `jakarta.*` since Camel 4 |
-| `CamelSpringBootRunner` / `@RunWith(CamelSpringRunner.class)` with JUnit 4 (`camel-test`, `camel-test-spring`) | `@CamelSpringBootTest` with JUnit Jupiter (`camel-test-junit5`, `camel-test-spring-junit5`) |
+| `CamelSpringBootRunner` / `@RunWith(CamelSpringRunner.class)` with JUnit 4 (`camel-test`, `camel-test-spring`) | `@CamelSpringBootTest` with JUnit Jupiter (`camel-test-junit5`/`-junit6`, `camel-test-spring-junit5`/`-junit6`) |
 | `camel-hystrix` circuit breaker | `camel-resilience4j` (or `camel-microprofile-fault-tolerance`) |
-| `.throttle(n)` meaning n per second | Concurrent-requests mode by default in Camel 4.x; `totalRequestsMode()` for the old behaviour |
+| `.throttle(n)` as n concurrent requests (Camel 4.3 only) | Since 4.4: `.throttle(n)` is n per period again (total-requests mode, the default); `concurrentRequestsMode()` for in-flight limiting |
 
 ### Spring XML and Blueprint DSLs
 
@@ -1850,5 +1851,6 @@ camel export --runtime=spring-boot --gav=com.example:orders-integration:1.0.0 --
 - [AdviceWith](https://camel.apache.org/manual/advice-with.html)
 - [Camel Spring Boot](https://camel.apache.org/camel-spring-boot/latest/)
 - [Camel JBang](https://camel.apache.org/manual/camel-jbang.html)
-- [Camel 4 migration and upgrade guides](https://camel.apache.org/manual/camel-4-migration-guide.html)
+- [Camel 3.x to 4.0 migration guide](https://camel.apache.org/manual/camel-4-migration-guide.html)
+- [Camel 4.x upgrade guide](https://camel.apache.org/manual/camel-4x-upgrade-guide.html)
 - [Camel releases and LTS schedule](https://camel.apache.org/download/)

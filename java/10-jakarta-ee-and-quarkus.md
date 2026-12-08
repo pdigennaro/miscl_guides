@@ -3,7 +3,7 @@
 **Jakarta EE** is the vendor-neutral, specification-based platform for enterprise Java (formerly Java EE). It defines APIs (CDI, REST, Persistence, Transactions, Validation and more) that several runtimes implement: WildFly, Payara, Open Liberty, GlassFish. **Quarkus** is a Java framework built for containers and fast startup that implements a large subset of those same APIs (plus MicroProfile) and moves as much work as possible from runtime to build time, including optional GraalVM native images.
 This guide covers the Jakarta EE history and namespace change, the platform and its profiles, the core specifications with code (CDI, Jakarta REST, JSON-B/JSON-P, Bean Validation, Persistence, Transactions, Jakarta Data), application servers and MicroProfile, and then Quarkus in depth: dev mode, extensions, ArC, Quarkus REST, Panache, configuration, Dev Services, testing and native builds. It ends with a Spring Boot vs Quarkus vs plain Jakarta EE comparison.
 
-The examples reuse the series' **orders service** (`com.example.orders`), so you can compare them directly with the Spring versions in [Spring core and Boot](05-spring-core-and-boot.md), [Spring web and security](06-spring-web-and-security.md) and [Spring data and messaging](07-spring-data-and-messaging.md). Microservice concerns (resilience, tracing, Kubernetes probes) are covered conceptually in [Microservices with Spring Cloud](09-microservices-spring-cloud.md); this guide shows the MicroProfile/Quarkus equivalents. Versions are a **snapshot as of December 2026**: Java 25 LTS, Jakarta EE 11, MicroProfile 7.x, Hibernate ORM 7, Quarkus 3.x. Check release notes before copying coordinates.
+The examples reuse the series' **orders service** (`com.example.orders`), so you can compare them directly with the Spring versions in [Spring core and Boot](05-spring-core-and-boot.md), [Spring web and security](06-spring-web-and-security.md) and [Spring data and messaging](07-spring-data-and-messaging.md). Microservice concerns (resilience, tracing, Kubernetes probes) are covered conceptually in [Microservices with Spring Cloud](09-microservices-spring-cloud.md); this guide shows the MicroProfile/Quarkus equivalents. Versions are a **snapshot as of December 2026**: Java 25 LTS, Jakarta EE 11, MicroProfile 7.x, Hibernate ORM 7, Quarkus 3.40 LTS (Quarkus 4.0 was released in November 2026; see section 13). Check release notes before copying coordinates.
 
 ## Table of Contents
 
@@ -76,8 +76,8 @@ The important insight: **the APIs overlap heavily**. `@Entity`, `@Transactional`
 | 2020 | **Jakarta EE 9** | **The big bang namespace change: `javax.*` -> `jakarta.*`**. No new features |
 | 2021 | Jakarta EE 9.1 | Java 11 support |
 | 2022 | Jakarta EE 10 | First real feature release: **Core Profile**, CDI Lite, REST 3.1, Persistence 3.1, Security 3.0 (OpenID Connect) |
-| 2025 | **Jakarta EE 11** | Java 17 minimum (Java 21 supported, virtual threads in Concurrency 3.1), records support, new **Jakarta Data 1.0**, Persistence 3.2, Managed Beans and Security Manager dependencies removed |
-| in progress | Jakarta EE 12 | Under development at the time of writing; expected to raise the Java baseline. Check jakarta.ee for status |
+| 2025 (June) | **Jakarta EE 11** | Java 17 minimum (Java 21 supported, virtual threads in Concurrency 3.1), records support, new **Jakarta Data 1.0**, Persistence 3.2, Managed Beans and Security Manager dependencies removed |
+| in progress | Jakarta EE 12 | Under development at the time of writing; raises the Java baseline to 21. Its release slipped from the original mid-2026 target; check jakarta.ee for status |
 
 ### The namespace change in practice
 
@@ -153,7 +153,7 @@ Only the specifications you are most likely to use are listed; see the Jakarta E
 | 10 | 11 | 17 |
 | 11 | 17 | 21 (and newer LTS versions as servers certify them) |
 
-Most EE 11 servers run fine on Java 25; check each server's supported JDK list before upgrading production.
+EE 11 servers are certified on Java 17 and 21. Most also run on Java 25 (WildFly 42, for example, recommends it), but check each server's supported JDK list before upgrading production.
 
 ---
 
@@ -247,7 +247,7 @@ orders-service/
 | **GlassFish** | Eclipse Foundation | Typically the first compatible implementation of a new EE release; less common in production | `cargo` or asadmin |
 | **Apache TomEE** | Apache | Tomcat + EE Web Profile pieces; tends to lag new EE releases | `tomee-maven-plugin` |
 
-All of the above have released or are finishing Jakarta EE 11 compatible versions at the time of writing (GlassFish 8, Payara 7, and recent WildFly and Open Liberty releases). Check the official compatible-products list on jakarta.ee before choosing a version.
+Jakarta EE 11 compatible versions at the time of writing: GlassFish 8 (final release early 2026), Payara 7 (Azul Payara 7.0.0 and Payara Community 7.2026.5), WildFly 40+ (standard WildFly has the full EE 11 Platform since 40, May 2026; earlier releases only had EE 11 in WildFly Preview) and Open Liberty / WebSphere Liberty 26.0.0.5+ (May 2026). The official compatible-products list on jakarta.ee has the current certifications per profile. TomEE has no EE 11 release yet.
 
 ### Open Liberty example
 
@@ -279,7 +279,7 @@ All of the above have released or are finishing Jakarta EE 11 compatible version
 mvn liberty:dev      # starts the server, redeploys on every save, runs tests on demand
 ```
 
-> Feature names follow the pattern `jakartaee-11.0`, `webProfile-11.0`, `microProfile-7.1`. Confirm the exact names your Liberty version ships with in its feature list.
+> Feature names follow the pattern `jakartaee-11.0`, `webProfile-11.0`, `microProfile-7.1`. The EE 11 features are fully supported from Liberty 26.0.0.5, which also made the `microProfile-7.0` and `microProfile-7.1` features work with EE 11.
 
 ### WildFly example
 
@@ -1329,7 +1329,7 @@ public class ReportService {
 | Metrics (standalone since MP 7.0) | Metrics registry (being replaced by Telemetry/Micrometer) | Micrometer |
 | Reactive Messaging (standalone) | `@Incoming`/`@Outgoing` channels for Kafka, AMQP | Spring Cloud Stream |
 
-MicroProfile 7.0 (2024) aligned with Jakarta EE 10 Core Profile and moved Metrics out of the umbrella in favour of Telemetry; 7.1 (2025) updated OpenAPI and Telemetry. A MicroProfile release aligned with Jakarta EE 11 is the next step; check microprofile.io for the current version.
+MicroProfile 7.0 (2024) aligned with Jakarta EE 10 Core Profile and moved Metrics out of the umbrella in favour of Telemetry; 7.1 (June 2025) updated OpenAPI and Telemetry; 7.2 (November 2026) updated Telemetry (2.2), OpenAPI (4.2) and JWT Authentication (2.2.1). 7.2 still builds on the Jakarta EE 10 Core Profile; runtimes such as Open Liberty run MicroProfile 7.x on Jakarta EE 11. Runtimes adopt new MicroProfile releases with some delay (Open Liberty's newest feature is `microProfile-7.1` at the time of writing).
 
 ### Config
 
@@ -1549,7 +1549,7 @@ Quarkus moves that work to **build time**. Each extension has a build-time part 
 
 ### Versions
 
-Quarkus releases a minor version roughly monthly within the 3.x line and designates some as **LTS** (supported for about a year). Use the latest LTS for production unless you need a newer feature. Quarkus 3.x requires Java 17+; Java 21 or 25 is recommended for virtual threads and current GraalVM/Mandrel releases. The Quarkus platform BOM manages all extension versions.
+Quarkus releases a minor version roughly monthly and designates one about every six months as **LTS** (supported for about a year). At the time of writing the current LTS is **3.40** (3.40.2, supported until September 2027; 3.33 LTS is supported until March 2027). **Quarkus 4.0** was released on 25 November 2026: it requires Java 21, moves to Hibernate ORM 8, Jackson 3 and CDI 5.0, and is not an LTS release. This guide uses the 3.40 LTS; most code shown works unchanged on 4.0 (see the Quarkus 4.0 migration guide). Use the latest LTS for production unless you need a newer feature. Quarkus 3.x requires Java 17+; Java 21 or 25 is recommended for virtual threads and current GraalVM/Mandrel releases. The Quarkus platform BOM manages all extension versions.
 
 ---
 
@@ -1581,7 +1581,7 @@ Or generate one at code.quarkus.io.
     <maven.compiler.release>25</maven.compiler.release>
     <quarkus.platform.group-id>io.quarkus.platform</quarkus.platform.group-id>
     <quarkus.platform.artifact-id>quarkus-bom</quarkus.platform.artifact-id>
-    <quarkus.platform.version>3.x.y</quarkus.platform.version>   <!-- current LTS -->
+    <quarkus.platform.version>3.40.2</quarkus.platform.version>   <!-- current LTS (December 2026) -->
 </properties>
 
 <dependencyManagement>
@@ -1615,7 +1615,7 @@ Or generate one at code.quarkus.io.
     </dependency>
     <dependency>
         <groupId>io.quarkus</groupId>
-        <artifactId>quarkus-junit5</artifactId>
+        <artifactId>quarkus-junit</artifactId>   <!-- quarkus-junit5 before 3.31 -->
         <scope>test</scope>
     </dependency>
     <dependency>
@@ -1701,7 +1701,7 @@ Commonly used extensions for a microservice like orders-service:
 | Kubernetes manifests | `quarkus-kubernetes` |
 | Spring API compatibility | `quarkus-spring-di`, `quarkus-spring-web`, `quarkus-spring-data-jpa` (a subset of Spring annotations, useful for migration) |
 
-> Extension names were cleaned up during Quarkus 3.x: `quarkus-resteasy-reactive-*` became `quarkus-rest-*`, `quarkus-smallrye-reactive-messaging-kafka` became `quarkus-messaging-kafka`. Old names were kept as relocations for a while; use the new ones.
+> Extension names were cleaned up during Quarkus 3.x: in 3.9, `quarkus-resteasy-reactive-*` became `quarkus-rest-*` and `quarkus-smallrye-reactive-messaging-kafka` became `quarkus-messaging-kafka`; in 3.31 (JUnit 6), `quarkus-junit5*` became `quarkus-junit*`. Old names were kept as relocations for a while (the REST relocations were dropped in 3.16); use the new ones.
 
 ---
 
@@ -2062,7 +2062,7 @@ quarkus.hibernate-orm.log.sql=false
 %dev.quarkus.hibernate-orm.log.sql=true
 ```
 
-> Older Quarkus versions use `quarkus.hibernate-orm.database.generation` instead of `quarkus.hibernate-orm.schema-management.strategy`. If your version rejects one, use the other.
+> Quarkus versions before 3.22 use `quarkus.hibernate-orm.database.generation`. It was deprecated in 3.22 in favour of `quarkus.hibernate-orm.schema-management.strategy`, and Quarkus 4.0 completes the move.
 
 ### Panache vs Jakarta Data vs plain JPA
 
@@ -2072,7 +2072,7 @@ quarkus.hibernate-orm.log.sql=false
 | Jakarta Data (Hibernate processor, supported in Quarkus) | Standard API, compile-time checked queries, portable to application servers |
 | Plain `EntityManager` | Full control, portable everywhere, verbose |
 
-All three can coexist in one Quarkus application. Quarkus has also been working on a next-generation Panache built on Jakarta Data concepts; check the Quarkus guides for its status before adopting it.
+All three can coexist in one Quarkus application. Quarkus 4.0 adds **Quarkus Data**, the next generation of data access that combines Panache's simplicity with Jakarta Data repositories (artifact `quarkus-data-hibernate`, formerly the experimental `quarkus-hibernate-panache-next`). Classic Panache remains available.
 
 ---
 
@@ -2228,7 +2228,7 @@ The database comes from Dev Services; Flyway migrates it at startup.
 @QuarkusTest
 class OrderServiceTest {
 
-    @InjectMock                      // from quarkus-junit5-mockito; replaces the bean for this test class
+    @InjectMock                      // from quarkus-junit-mockito; replaces the bean for this test class
     @RestClient
     CustomersClient customers;
 
@@ -2261,7 +2261,7 @@ public class FakePaymentsProfile implements QuarkusTestProfile {
 class PaymentFlowTest { ... }
 ```
 
-To start custom infrastructure (e.g. WireMock for customers-service), implement `QuarkusTestResourceLifecycleManager` and register it with `@WithTestResource` (recent versions) or `@QuarkusTestResource` (older, still common).
+To start custom infrastructure (e.g. WireMock for customers-service), implement `QuarkusTestResourceLifecycleManager` and register it with `@WithTestResource` (groups test classes by the resources they need; scope `MATCHING_RESOURCES` by default) or the older `@QuarkusTestResource` (still supported; applies globally unless `restrictToAnnotatedClass = true`).
 
 ### Test types
 
@@ -2429,8 +2429,9 @@ All three run well on Kubernetes, support OpenTelemetry, and use the same JPA/Hi
 | Java EE 8 MicroProfile Metrics endpoint `/metrics` | MP Metrics | Micrometer (Quarkus) or MP Telemetry |
 | Thorntail, KumuluzEE, early Payara Micro patterns | Early "microservice" EE runtimes | Quarkus, Open Liberty, WildFly bootable jar, Helidon |
 | Quarkus `quarkus-resteasy` (classic) and `quarkus-resteasy-reactive-*` | Previous Quarkus REST stacks | `quarkus-rest-*` |
-| Quarkus `@QuarkusTestResource` | Earlier test resource API | `@WithTestResource` |
-| `quarkus.hibernate-orm.database.generation` | Earlier property name | `quarkus.hibernate-orm.schema-management.strategy` |
+| Quarkus `@QuarkusTestResource` | Earlier test resource API (still supported) | `@WithTestResource` |
+| Quarkus `quarkus-junit5`, `quarkus-junit5-mockito` | Test artifacts before Quarkus 3.31 (JUnit 5) | `quarkus-junit`, `quarkus-junit-mockito` (JUnit 6) |
+| `quarkus.hibernate-orm.database.generation` | Property name before Quarkus 3.22 | `quarkus.hibernate-orm.schema-management.strategy` |
 
 ---
 

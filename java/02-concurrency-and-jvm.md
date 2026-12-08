@@ -743,7 +743,7 @@ ExpensiveThing thing() {
 }
 ```
 
-`StableValue` (preview in Java 25, JEP 502) is a JDK API for lazily initialized "set once" values that the JIT can treat as constants; until it is final, use the holder idiom or a framework-managed singleton.
+`StableValue` (preview in Java 25, JEP 502) is a JDK API for lazily initialized "set once" values that the JIT can treat as constants. Java 26 reworked and renamed it to `LazyConstant` (JEP 526, second preview), so the API is still moving; until it is final, use the holder idiom or a framework-managed singleton.
 
 ### Practical rules
 
@@ -835,7 +835,7 @@ Detecting pinning: JFR records `jdk.VirtualThreadPinned` events when a pinned vi
 
 ## 11. Structured concurrency (preview)
 
-> **Status:** preview in Java 25 (JEP 505, fifth preview). It requires `--enable-preview` at compile and run time, and the API has changed between previews (the Java 25 version replaced the earlier `ShutdownOnFailure`/`ShutdownOnSuccess` subclasses with `StructuredTaskScope.open(...)` and `Joiner`s). Later releases continue to adjust it. Treat the code below as illustrative of Java 25 and check the JEP for your JDK version before using it.
+> **Status:** preview in Java 25 (JEP 505, fifth preview). It requires `--enable-preview` at compile and run time, and the API has changed between previews (the Java 25 version replaced the earlier `ShutdownOnFailure`/`ShutdownOnSuccess` subclasses with `StructuredTaskScope.open(...)` and `Joiner`s). The code below is the Java 25 API. Java 26 (JEP 525, sixth preview) changed it slightly: `Joiner.anySuccessfulResultOrThrow()` is renamed `anySuccessfulOrThrow()`, `Joiner.allSuccessfulOrThrow()` makes `join()` return a `List` of results instead of a stream of subtasks, the configuration argument of `open` is a `UnaryOperator`, and `Joiner` gained an `onTimeout()` method. A seventh preview follows in JDK 27 (JEP 533).
 
 ### The idea
 
@@ -881,6 +881,8 @@ Quote fastest(String sku) throws InterruptedException {
     }
 }
 ```
+
+If the timeout expires before `join()` completes, the scope is cancelled (unfinished subtasks are cancelled) and `join()` throws `StructuredTaskScope.TimeoutException`. The configuration function can also set a thread factory (`withThreadFactory`) and a name for monitoring (`withName`).
 
 Rules enforced by the API: `fork` and `join` may only be called by the thread that opened the scope, `join` must be called before reading subtask results, and the scope must be closed (try-with-resources). Scoped values bound in the parent are inherited by the subtasks (section 12).
 
@@ -1041,14 +1043,14 @@ Most objects die young (the *weak generational hypothesis*). Generational collec
   new objects -> Eden; survivors copied between S0/S1; after N collections promoted to Old
 ```
 
-G1 implements this with many equal-sized *regions* rather than contiguous spaces; generational ZGC and generational Shenandoah use their own region-based layouts. All mainstream HotSpot collectors in Java 25 are generational, except Serial/Parallel which always were, and Epsilon which never collects.
+G1 implements this with many equal-sized *regions* rather than contiguous spaces; generational ZGC and generational Shenandoah use their own region-based layouts. In Java 25, Serial, Parallel, G1 and ZGC are always generational; Shenandoah is single-generation by default, with generational mode opt-in; Epsilon never collects.
 
 ### Object layout
 
 On a 64-bit JVM, an object has a header (mark word + class pointer: 12 bytes with compressed class pointers) followed by fields, padded to 8 bytes. A `new Object()` costs 16 bytes; an `Integer` 16 bytes; an empty `ArrayList` about 40 bytes plus its array. Two settings matter:
 
 - **Compressed oops**: with heaps below ~32 GB, references are 4 bytes instead of 8. A 33 GB heap may hold *less* than a 31 GB one.
-- **Compact object headers** (JEP 519, product feature in Java 25, opt-in with `-XX:+UseCompactObjectHeaders`): shrinks headers to 8 bytes, typically reducing heap usage by 10-20 % for object-heavy workloads. It was experimental in Java 24. Test it before enabling in production.
+- **Compact object headers** (JEP 519, product feature in Java 25, opt-in with `-XX:+UseCompactObjectHeaders`): shrinks headers to 8 bytes, typically reducing heap usage by 10-20 % for object-heavy workloads. It was experimental in Java 24 (JEP 450) and becomes the default in JDK 27 (JEP 534). Test it before enabling in production.
 
 ---
 
@@ -1064,7 +1066,7 @@ The trade-off triangle: **throughput** (fraction of time not spent in GC), **lat
 |---|---|---|---|---|
 | **G1** (Garbage-First) | `-XX:+UseG1GC` (default) | Short, targeted (`-XX:MaxGCPauseMillis`, default 200 ms) | General purpose: most services, heaps from ~1 GB to tens of GB | Region-based, mostly concurrent marking, incremental compaction. The safe default |
 | **ZGC** | `-XX:+UseZGC` | Sub-millisecond, independent of heap size | Latency-sensitive services, very large heaps (up to 16 TB) | Generational since 21 (opt-in), default mode in 23, only mode since 24. Uses more CPU and some extra memory |
-| **Shenandoah** | `-XX:+UseShenandoahGC` | Very short, concurrent compaction | Low latency, similar niche to ZGC | Developed by Red Hat; included in most OpenJDK builds (Temurin, Corretto, Red Hat) but **not in Oracle JDK**. Generational mode (`-XX:ShenandoahGCMode=generational`) became a product feature in Java 25 (JEP 521) |
+| **Shenandoah** | `-XX:+UseShenandoahGC` | Very short, concurrent compaction | Low latency, similar niche to ZGC | Developed by Red Hat; included in most OpenJDK builds (Temurin, Corretto, Red Hat) but **not in Oracle JDK** or Oracle's OpenJDK builds on jdk.java.net. Generational mode (`-XX:ShenandoahGCMode=generational`) became a product feature in Java 25 (JEP 521) |
 | **Parallel** | `-XX:+UseParallelGC` | Longer stop-the-world, multi-threaded | Batch jobs and throughput-oriented workloads where pauses do not matter | Highest throughput, lowest overhead |
 | **Serial** | `-XX:+UseSerialGC` | Stop-the-world, single-threaded | Small heaps (< ~100-200 MB), single CPU, small containers, CLI tools | Lowest footprint. The JVM selects it automatically on machines it does not consider "server class" (fewer than 2 CPUs or less than ~1.8 GB of memory) |
 | **Epsilon** | `-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC` | None (never collects) | Benchmarks, very short-lived jobs | The process dies when the heap is exhausted |
@@ -1246,7 +1248,11 @@ Run `jfr view` without arguments to list available views. In JMC, open the file 
 | Virtual thread pinning | `jdk.VirtualThreadPinned` |
 | Exceptions thrown in a loop | `jdk.JavaErrorThrow`; exception statistics |
 
-Newer additions: Java 25 added experimental CPU-time profiling on Linux (JEP 509), cooperative sampling (JEP 518) and method timing and tracing (JEP 520). They are useful but new; check the JEPs and `jfr` help on your JDK for exact option names before relying on them.
+Newer additions in Java 25:
+
+- **CPU-time profiling** (JEP 509, experimental, Linux only): samples stacks at fixed intervals of CPU time into the `jdk.CPUTimeSample` event, which is off by default. Enable it with `-XX:StartFlightRecording=jdk.CPUTimeSample#enabled=true,filename=profile.jfr` and view it with `jfr view cpu-time-hot-methods profile.jfr`.
+- **Cooperative sampling** (JEP 518): JFR walks sampled stacks only at safepoints while limiting safepoint bias. It is an internal stability improvement; there is nothing to configure.
+- **Method timing and tracing** (JEP 520): the `jdk.MethodTiming` and `jdk.MethodTrace` events instrument selected methods via a filter, e.g. `-XX:StartFlightRecording:jdk.MethodTrace#filter=java.util.HashMap::resize,filename=recording.jfr`, or the `method-timing` / `method-trace` options of `default.jfc` (`'-XX:StartFlightRecording:method-timing=::<clinit>,filename=clinit.jfr'` times all static initializers).
 
 ### Custom events and streaming
 
@@ -1692,6 +1698,7 @@ java -XX:AOTCache=app.aot -jar app.jar
 - [JEP 444: Virtual Threads](https://openjdk.org/jeps/444)
 - [JEP 491: Synchronize Virtual Threads without Pinning](https://openjdk.org/jeps/491)
 - [JEP 505: Structured Concurrency (Fifth Preview)](https://openjdk.org/jeps/505)
+- [JEP 525: Structured Concurrency (Sixth Preview, Java 26)](https://openjdk.org/jeps/525)
 - [JEP 506: Scoped Values](https://openjdk.org/jeps/506)
 - [JEP 439: Generational ZGC](https://openjdk.org/jeps/439)
 - [JEP 521: Generational Shenandoah](https://openjdk.org/jeps/521)

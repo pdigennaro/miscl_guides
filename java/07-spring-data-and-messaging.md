@@ -3,7 +3,7 @@
 This guide covers the persistence and messaging side of a Spring Boot service: plain SQL with `JdbcClient`, JPA/Hibernate entities and their fetching behaviour, Spring Data JPA repositories, projections and paging, transaction semantics, schema migrations with Flyway, and database tests with Testcontainers. The second half covers asynchronous messaging: Kafka with Spring for Apache Kafka (producers, consumers, retries, dead-letter topics), JMS and RabbitMQ with Spring AMQP, and the transactional outbox pattern that ties the database and the broker together.
 It uses the **orders service** (`com.example.orders`) from the rest of the series and assumes the Spring container and Boot basics from [Spring core and Boot](05-spring-core-and-boot.md) and the REST layer from [Spring web and security](06-spring-web-and-security.md). Integration routing with Camel is in [Apache Camel](08-apache-camel.md); saga and cross-service data patterns are in [Microservices and Spring Cloud](09-microservices-spring-cloud.md).
 
-> **Versions are a snapshot (December 2026):** Java 25 LTS, Spring Boot 4.x, Spring Framework 7.x, Spring Data 2025.x (Spring Data JPA 4.x), Hibernate ORM 7.x (Jakarta Persistence 3.2), Spring for Apache Kafka 4.x, Spring AMQP 4.x, Flyway 11.x, Testcontainers 2.x. Check the release notes of each project before copying version-specific details.
+> **Versions are a snapshot (December 2026):** Java 25 LTS, Spring Boot 4.x (4.2.0 latest), Spring Framework 7.x (7.1.0), Jackson 3, Spring Data 2025.x (Spring Data JPA 4.x), Hibernate ORM 7.x (Jakarta Persistence 3.2), Spring for Apache Kafka 4.x (4.2.0), Spring AMQP 4.x, Flyway 11.x, Testcontainers 2.x. Check the release notes of each project before copying version-specific details.
 
 ## Table of Contents
 
@@ -80,7 +80,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-kafka")      // Boot 4; on Boot 3 add spring-kafka directly
     implementation("org.springframework.boot:spring-boot-starter-amqp")       // RabbitMQ
 
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test") // @DataJpaTest; pulls in spring-boot-starter-test
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-junit-jupiter")
     testImplementation("org.testcontainers:testcontainers-postgresql")
@@ -105,7 +105,7 @@ dependencies {
 </dependency>
 ```
 
-> **Version note.** Testcontainers 2.x renamed its modules with a `testcontainers-` prefix (`testcontainers-postgresql`, `testcontainers-kafka`); on 1.x they are `org.testcontainers:postgresql`, `org.testcontainers:kafka`, `org.testcontainers:junit-jupiter`. Spring Boot 4 also introduced per-technology test starters (for example `spring-boot-starter-data-jpa-test`); the umbrella `spring-boot-starter-test` plus the technology starter remains a safe choice. Check the Boot 4 migration guide for the exact module names in your version.
+> **Version note.** Testcontainers 2.x renamed its modules with a `testcontainers-` prefix (`testcontainers-postgresql`, `testcontainers-kafka`); on 1.x they are `org.testcontainers:postgresql`, `org.testcontainers:kafka`, `org.testcontainers:junit-jupiter`. Spring Boot 4 also gives each technology starter a test companion (for example `spring-boot-starter-data-jpa-test` next to `spring-boot-starter-data-jpa`, which brings the `@DataJpaTest` slice); test starters are named `spring-boot-starter-<technology>-test` and pull in `spring-boot-starter-test`. Flyway, Liquibase and Kafka have their own Boot 4 starters (`spring-boot-starter-flyway`, `spring-boot-starter-liquibase`, `spring-boot-starter-kafka`), each with a `-test` variant.
 
 ### DataSource configuration
 
@@ -496,7 +496,7 @@ Spring Data's `save(entity)` calls `persist` if `isNew(entity)` is true, otherwi
 | Application-assigned UUID | `UUID.randomUUID()` in the constructor | ID known before persist; stable `equals`/`hashCode`; see `isNew` above |
 | `GenerationType.AUTO` | Provider decides | Avoid; behaviour varies by dialect and version |
 
-For time-ordered UUIDs (better index locality than random v4), Hibernate offers `@UuidGenerator(style = UuidGenerator.Style.TIME)`; Hibernate 7 also supports version 7 UUIDs via `@UuidGenerator(style = UuidGenerator.Style.VERSION_7)`. Check the Hibernate 7 user guide for the styles available in your version.
+For time-ordered UUIDs (better index locality than random v4), Hibernate offers `@UuidGenerator(style = UuidGenerator.Style.TIME)`; Hibernate 7 also supports RFC 9562 version 7 UUIDs via `@UuidGenerator(style = UuidGenerator.Style.VERSION_7)` (and `VERSION_6`). `TIME` is a version 1 style UUID and synchronizes on a counter; for new tables prefer `VERSION_7`.
 
 ### `equals` and `hashCode`
 
@@ -838,14 +838,14 @@ public final class OrderSpecs {
 }
 
 // Service: combine only the filters the caller supplied
-Specification<Order> spec = (root, query, cb) -> cb.conjunction();
+Specification<Order> spec = Specification.unrestricted();          // Spring Data JPA 4: "match all" starting point
 if (filter.status() != null)     spec = spec.and(OrderSpecs.hasStatus(filter.status()));
 if (filter.customerId() != null) spec = spec.and(OrderSpecs.forCustomer(filter.customerId()));
 if (filter.minTotal() != null)   spec = spec.and(OrderSpecs.totalAtLeast(filter.minTotal()));
 Page<Order> page = orderRepository.findAll(spec, pageable);
 ```
 
-String attribute names are not type-checked; the Hibernate JPA static metamodel generator (`org.hibernate.orm:hibernate-processor` as an annotation processor) generates `Order_.status` constants you can use instead. Spring Data JPA 4 reworked parts of the `Specification` API (for example `Specification.where(...)` and the new `PredicateSpecification`); check the reference docs for your version. For heavily dynamic, join-rich queries, Querydsl or jOOQ are alternatives.
+String attribute names are not type-checked; the Hibernate JPA static metamodel generator (`org.hibernate.orm:hibernate-processor` as an annotation processor) generates `Order_.status` constants you can use instead. Spring Data JPA 4 tightened the `Specification` API: `Specification.where(...)` no longer accepts `null` (start from `Specification.unrestricted()` instead, as above), and the new `PredicateSpecification` describes a reusable predicate that does not depend on the query type (select, update or delete). For heavily dynamic, join-rich queries, Querydsl or jOOQ are alternatives.
 
 ### Custom repository fragments
 
@@ -981,7 +981,7 @@ page.hasNext();
 
 Always include a unique tiebreaker (`id`) in the sort, or rows with equal sort keys can appear on two pages or none.
 
-In a controller, Spring Data's web support resolves `?page=0&size=20&sort=createdAt,desc` into a `Pageable` parameter. Return a stable DTO rather than serializing `PageImpl` directly; `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` makes Spring render pages as a stable `PagedModel` JSON shape (check whether this is already the default in your Spring Data version). Limit page size with `spring.data.web.pageable.max-page-size`.
+In a controller, Spring Data's web support resolves `?page=0&size=20&sort=createdAt,desc` into a `Pageable` parameter. Return a stable DTO rather than serializing `PageImpl` directly; `@EnableSpringDataWebSupport(pageSerializationMode = VIA_DTO)` makes Spring render pages as a stable `PagedModel` JSON shape. The default is still `DIRECT` (serialize `PageImpl` as is, with a warning) for backward compatibility, so set `VIA_DTO` explicitly or return `new PagedModel<>(page)` from the controller. Limit page size with `spring.data.web.pageable.max-page-size`.
 
 ### Offset vs keyset pagination
 
@@ -1212,7 +1212,7 @@ class PaymentHandler {
 }
 ```
 
-`@Retryable` here is `org.springframework.resilience.annotation.Retryable`, added in Spring Framework 7. On older versions use Spring Retry (`org.springframework.retry.annotation.Retryable` with `@EnableRetry`) or Resilience4j ([Microservices](09-microservices-spring-cloud.md)). Verify attribute names against your Spring version.
+`@Retryable` here is `org.springframework.resilience.annotation.Retryable`, added in Spring Framework 7. On older versions use Spring Retry (`org.springframework.retry.annotation.Retryable` with `@EnableRetry`) or Resilience4j ([Microservices](09-microservices-spring-cloud.md)). Its attributes are `includes`/`excludes` (exception types), `maxRetries` (retries after the first call, default 3), `delay` (default 1 second), `multiplier`, `maxDelay` and `jitter`; enable processing with `@EnableResilientMethods` on a `@Configuration` class. Spring Boot 4 no longer manages a Spring Retry version, so a project that keeps Spring Retry must declare one.
 
 ---
 
@@ -1364,7 +1364,7 @@ class OrderRepositoryTest {
 }
 ```
 
-> **Version note.** In Spring Boot 4 the test slice annotations moved into technology-specific modules and packages (for example `@DataJpaTest` lives in the Spring Data JPA test module). Your IDE's import suggestion will find them; the annotation names and behaviour are unchanged. In Testcontainers 2.x, `PostgreSQLContainer` is `org.testcontainers.postgresql.PostgreSQLContainer` and is no longer generic; in 1.x it is `org.testcontainers.containers.PostgreSQLContainer<?>`.
+> **Version note.** In Spring Boot 4 the test slice annotations moved into technology-specific modules and packages: `@DataJpaTest` is `org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest` (module `spring-boot-data-jpa-test`, via `spring-boot-starter-data-jpa-test`), and `@AutoConfigureTestDatabase`/`@JdbcTest` are in `org.springframework.boot.jdbc.test.autoconfigure`. In Boot 3 they were in `org.springframework.boot.test.autoconfigure.orm.jpa` and `...test.autoconfigure.jdbc`. The annotation names and behaviour are unchanged. In Testcontainers 2.x, `PostgreSQLContainer` is `org.testcontainers.postgresql.PostgreSQLContainer` and is no longer generic; in 1.x it is `org.testcontainers.containers.PostgreSQLContainer<?>`.
 
 ### Sharing one container across test classes
 
@@ -1383,7 +1383,7 @@ public class TestcontainersConfig {
     @Bean
     @ServiceConnection
     KafkaContainer kafka() {                           // org.testcontainers.kafka.KafkaContainer
-        return new KafkaContainer("apache/kafka:4.1.0");
+        return new KafkaContainer("apache/kafka:4.4.0");
     }
 }
 
@@ -1484,7 +1484,7 @@ spring:
     bootstrap-servers: localhost:9092
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
       acks: all                               # wait for all in-sync replicas
       properties:
         enable.idempotence: true              # no duplicates from producer retries (default in modern clients)
@@ -1495,7 +1495,7 @@ spring:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
       properties:
-        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
         spring.json.value.default.type: com.example.orders.events.OrderPlaced
         spring.json.trusted.packages: com.example.orders.events
     listener:
@@ -1503,7 +1503,7 @@ spring:
       concurrency: 3                          # consumer threads; effective max = partition count
 ```
 
-> **Version note.** Spring Boot 4 uses Jackson 3. Spring for Apache Kafka 4.x adds Jackson 3 based serializers (`JacksonJsonSerializer`/`JacksonJsonDeserializer`) and deprecates the Jackson 2 `JsonSerializer`/`JsonDeserializer` shown here; the property keys (`spring.json.*`) are the same. Check the Spring Kafka "What's new" page for the class names in your version.
+> **Version note.** Spring Boot 4 uses Jackson 3. Spring for Apache Kafka 4.0 added the Jackson 3 based `JacksonJsonSerializer`/`JacksonJsonDeserializer`/`JacksonJsonSerde` used here and deprecated (for removal) the Jackson 2 `JsonSerializer`/`JsonDeserializer`/`JsonSerde`; the property keys (`spring.json.*`) are the same. On Boot 3 / Spring Kafka 3.x use `JsonSerializer`/`JsonDeserializer`.
 
 `ErrorHandlingDeserializer` matters: without it, a single malformed message (a "poison pill") makes the deserializer throw before your code runs, and the consumer loops on that offset forever.
 
@@ -1692,7 +1692,7 @@ class ShippingListener {
 
     @RetryableTopic(
         attempts = "4",                                        // 1 original + 3 retries
-        backoff = @Backoff(delay = 1_000, multiplier = 2.0),   // 1s, 2s, 4s
+        backOff = @BackOff(delay = 1_000, multiplier = 2.0),   // 1s, 2s, 4s
         exclude = { IllegalArgumentException.class },          // straight to DLT
         topicSuffixingStrategy = TopicSuffixingStrategy.SUFFIX_WITH_INDEX_VALUE)
     @KafkaListener(topics = "orders.placed", groupId = "shipping")
@@ -1710,7 +1710,7 @@ class ShippingListener {
 
 The failed record is forwarded to `orders.placed-retry-0`, `-retry-1`, ... and finally `orders.placed-dlt`; the main partition keeps flowing. Ordering across retries is lost.
 
-> **Version note.** `@Backoff` here is the Spring Retry annotation used by Spring Kafka 3.x. Spring Kafka 4.x moved retry support onto Spring Framework 7's core retry and may expose a different back-off annotation or attributes; consult the Spring Kafka 4 reference ("Non-Blocking Retries") before copying.
+> **Version note.** Spring Kafka 4.0 dropped Spring Retry in favour of Spring Framework 7's core retry. Because the framework has no back-off annotation, Spring Kafka now ships its own `org.springframework.kafka.annotation.BackOff`, and the `@RetryableTopic` attribute is `backOff` (Spring Kafka 3.x: `backoff = @Backoff(...)` from `org.springframework.retry.annotation`). The `String` attributes (`delayString = "1s"`) accept property placeholders, SpEL and `Duration` formats. In Boot properties, `spring.kafka.retry.topic.backoff.random` was replaced by `...backoff.jitter`.
 
 | | Blocking (`DefaultErrorHandler`) | Non-blocking (`@RetryableTopic`) |
 |---|---|---|
@@ -1808,12 +1808,12 @@ class RabbitTopology {
     // RabbitTemplate and listener containers automatically.
     @Bean
     MessageConverter jsonMessageConverter() {
-        return new Jackson2JsonMessageConverter();
+        return new JacksonJsonMessageConverter();      // Jackson 3 (org.springframework.amqp.support.converter)
     }
 }
 ```
 
-> **Version note.** With Spring Boot 4 (Jackson 3), Spring AMQP 4.x provides a Jackson 3 based converter (`JacksonJsonMessageConverter`) and deprecates `Jackson2JsonMessageConverter`. Use whichever matches the Jackson version on your classpath.
+> **Version note.** `JacksonJsonMessageConverter` (Jackson 3) is new in Spring AMQP 4.0; the Jackson 2 `Jackson2JsonMessageConverter` is deprecated for removal since 4.0. On Boot 3 / Spring AMQP 3.x use `Jackson2JsonMessageConverter`.
 
 Producing and consuming:
 
@@ -1872,7 +1872,7 @@ class JmsConfig {
     // JSON on the wire with a type id header so the listener can deserialize
     @Bean
     MessageConverter jmsMessageConverter() {
-        var converter = new MappingJackson2MessageConverter();  // Jackson 3 variant exists in Spring Framework 7
+        var converter = new JacksonJsonMessageConverter();  // Jackson 3; Framework 6: MappingJackson2MessageConverter
         converter.setTargetType(MessageType.TEXT);
         converter.setTypeIdPropertyName("_type");
         return converter;
@@ -1960,9 +1960,9 @@ CREATE INDEX ix_outbox_unpublished ON outbox_events (created_at) WHERE published
 class Outbox {
 
     private final JdbcClient jdbc;
-    private final ObjectMapper json;          // Jackson 3: tools.jackson.databind.json.JsonMapper also works
+    private final JsonMapper json;            // tools.jackson.databind.json.JsonMapper: Boot 4's auto-configured Jackson 3 mapper
 
-    Outbox(JdbcClient jdbc, ObjectMapper json) {
+    Outbox(JdbcClient jdbc, JsonMapper json) {
         this.jdbc = jdbc;
         this.json = json;
     }
@@ -2173,7 +2173,7 @@ List<Order> rows = jdbcTemplate.query(
 </bean>
 ```
 
-`HibernateTemplate`/`HibernateDaoSupport` (`org.springframework.orm.hibernate3/4/5`) are legacy Spring-specific wrappers; the `hibernate5` support is gone in Spring Framework 7. Boot's auto-configuration, an injected `EntityManager` (or repositories) and `@Transactional` replace all of it.
+`HibernateTemplate`/`HibernateDaoSupport` (`org.springframework.orm.hibernate3/4/5`) are legacy Spring-specific wrappers; Spring Framework 7 removed the `orm.hibernate5` package and `HibernateTemplate` (its native Hibernate support, `LocalSessionFactoryBean` and `HibernateTransactionManager`, now lives in `org.springframework.orm.jpa.hibernate` and requires Hibernate ORM 7). Boot's auto-configuration, an injected `EntityManager` (or repositories) and `@Transactional` replace all of it.
 
 ### `getOne` and `findOne`
 

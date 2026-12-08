@@ -1,6 +1,6 @@
 # Java Reference
 
-A reference series for modern Java on the server: the language and the JVM, the build and test toolchain, Spring (core, Boot, web, security, data, messaging, Cloud), Apache Camel, Jakarta EE and Quarkus.
+A reference series for modern Java on the server: the language and the JVM, the build and test toolchain, Spring (core, Boot, web, security, data, messaging, Cloud), Apache Camel, Jakarta EE and Quarkus, plus caching, scheduling, batch jobs and architecture.
 Every guide stands on its own, but they share a baseline, a format and a running example, and they link to each other instead of repeating topics.
 
 ## Reading order
@@ -17,19 +17,22 @@ Every guide stands on its own, but they share a baseline, a format and a running
 | 08 | [Apache Camel](08-apache-camel.md) | integrate systems with routes and Enterprise Integration Patterns: components, error handling, Camel on Spring Boot, testing, Camel JBang |
 | 09 | [Microservices with Spring Cloud](09-microservices-spring-cloud.md) | split a system into services: discovery, Gateway, Config, Resilience4j, observability, Spring Cloud Stream, sagas, Kubernetes |
 | 10 | [Jakarta EE and Quarkus](10-jakarta-ee-and-quarkus.md) | work outside Spring: Jakarta EE specs (CDI, REST, Persistence, Data), MicroProfile, app servers, Quarkus; ends with a Spring Boot vs Quarkus vs Jakarta EE comparison |
+| 11 | [Caching, scheduling and batch jobs](11-caching-scheduling-batch.md) | speed up reads (`@Cacheable` with Caffeine or Redis), run work on a timer (`@Scheduled`, ShedLock, Quartz, Kubernetes CronJobs) or process data in bulk (Spring Batch) |
+| 12 | [Architecture and design](12-architecture-and-design.md) | structure the code: design patterns in modern Java, hexagonal architecture, DDD, Spring Modulith, ArchUnit, JMH; ends with a refactoring walkthrough of the orders service |
 
 Suggested paths:
 
 - **New to Java**: 01 → 02 → 03 → 04, then 05 onwards.
 - **Know Java, new to Spring**: 03 → 04 → 05 → 06 → 07, then 09.
-- **Integration work**: 05 → 07 → 08.
+- **Integration work**: 05 → 07 → 08 → 11.
+- **Designing a service or system**: 12 → 09, with 07 for data consistency.
 - **Choosing a framework**: 05, then 10 §22 (comparison table).
 
 ## Conventions used in every guide
 
-- **Baseline (snapshot, December 2026)**: Java 25 LTS, Spring Boot 4 / Spring Framework 7 / Spring Security 7, Spring Cloud 2025.1, Hibernate 7, Jackson 3 (with Spring Boot 4), Jakarta EE 11, Quarkus 3, Camel 4, JUnit (Jupiter API), Mockito 5, Testcontainers 2, Maven 3.9 (Maven 4 was still at release candidates at the time of writing) and Gradle 9 with the Kotlin DSL. Version numbers in snippets are a snapshot: check for newer releases before copying them.
+- **Baseline (snapshot, December 2026)**: Java 25 LTS, Spring Boot 4.2 / Spring Framework 7.1 / Spring Security 7.2, Spring Cloud 2026.0 "Paddington" (2025.1 "Oakwood" for Boot 4.0/4.1), Hibernate 7, Jackson 3 (with Spring Boot 4), Jakarta EE 11, Quarkus 3.40 LTS (4.0 noted), Camel 4.22 LTS, JUnit 6 (Jupiter API), Mockito 5, Testcontainers 2, Maven 3.10 (Maven 4 still at release candidates) and Gradle 9.9 with the Kotlin DSL. Version numbers in snippets were the latest stable releases in December 2026: check for newer ones before copying them.
 - **Modern first**: older approaches (`javax.*`, XML configuration, `RestTemplate`, `WebSecurityConfigurerAdapter`, JUnit 4, Jackson 2 setups, Testcontainers 1.x) appear only in a short *Legacy you will still see* section, so you can recognize them in existing code.
-- **Version notes**: where an API is new (Spring Boot 4 modules and starters, Framework 7 resilience and API versioning, preview Java features such as structured concurrency), the guide says so in a *Version note* and tells you what to check. These guides were written from knowledge, not compiled against each release: treat flagged details as pointers to the reference docs.
+- **Version notes**: where an API is new (Spring Boot 4 modules and starters, Framework 7 resilience and API versioning, preview Java features such as structured concurrency), the guide says so in a *Version note* and tells you what to check. Version-specific claims were checked against the official documentation and release notes in December 2026; the snippets were not compiled, so treat the reference docs as the final word.
 - **Structure**: each guide has a table of contents, numbered sections, then *Common pitfalls* (pitfall / symptom / fix), a *Cheat sheet* and *Official references*.
 - **Running example**: from 04 onwards, examples use a small **orders service** in `com.example.orders`: `Order`, `OrderItem`, `OrderStatus` (`NEW`, `PAID`, `SHIPPED`, `CANCELLED`), `OrderController`, `OrderService`, `OrderRepository`, request/response records (`CreateOrderRequest`, `OrderResponse`) and an `OrderPlaced` event that the messaging, Camel and Spring Cloud guides route between services.
 

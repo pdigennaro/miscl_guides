@@ -553,7 +553,7 @@ spring:
       fail-on-unknown-properties: false        # tolerant reader: ignore unknown fields
 ```
 
-Jackson 3 changed several defaults compared with Jackson 2 (for example, dates are written as ISO-8601 strings rather than timestamps and `java.time` support is built in). If you upgrade from Boot 3 and clients depend on the exact JSON shape, compare responses before and after. For anything properties cannot express, use a `JsonMapperBuilderCustomizer` bean (see [Spring Core and Boot](05-spring-core-and-boot.md#15-how-auto-configuration-works)).
+Jackson 3 changed several defaults compared with Jackson 2: properties without `@JsonPropertyOrder` are sorted alphabetically, enums are written and read with `toString()`, a missing value for a primitive creator parameter fails, trailing tokens fail, and dates are written as ISO-8601 strings rather than timestamps (Boot already did that with Jackson 2). `java.time`, `Optional` and parameter-name support are built in. If you upgrade from Boot 3 and clients depend on the exact JSON shape, compare responses before and after, or set `spring.jackson.use-jackson2-defaults=true` to keep the defaults Boot used with Jackson 2. For anything properties cannot express, use a `JsonMapperBuilderCustomizer` bean (see [Spring Core and Boot](05-spring-core-and-boot.md#15-how-auto-configuration-works)).
 
 Money: serialise `BigDecimal` as a string or keep it a JSON number, but never use `double` for amounts. Times: use `Instant` (UTC) on the wire, `OffsetDateTime` when the offset matters.
 
@@ -634,9 +634,10 @@ class OrderController {
 Configure the strategy, either with Boot properties or with `WebMvcConfigurer`:
 
 ```properties
-# One of: header, query parameter, media type parameter, path segment
+# One of: use.header, use.query-parameter, use.media-type-parameter, use.path-segment
 spring.mvc.apiversion.use.header=API-Version
 spring.mvc.apiversion.default=1.0
+# Also available: spring.mvc.apiversion.supported, .required, .detect-supported
 ```
 
 ```java
@@ -651,9 +652,7 @@ class ApiVersionConfig implements WebMvcConfigurer {
 }
 ```
 
-Requests with an unsupported version get a 400; deprecated versions can be advertised with `Deprecation`/`Sunset` headers through a deprecation handler. `RestClient` and the test clients can send a version too (an `ApiVersionInserter` configured on the builder, `.apiVersion("1.1")` on the request).
-
-This feature is new in Framework 7; check the reference for the exact configurer and property names in your minor version.
+Requests with an unsupported version get a 400 (`InvalidApiVersionException`), and so do requests without a version unless you set a default or make it optional (`setVersionRequired(false)`). By default, supported versions are detected from the mappings (`detectSupportedVersions(false)` turns that off). Deprecated versions can be advertised with `Deprecation`/`Sunset`/`Link` headers through `StandardApiVersionDeprecationHandler` (`setDeprecationHandler(...)`). Other strategies on the configurer are `useQueryParam(...)`, `useMediaTypeParameter(...)` and `usePathSegment(index)`. `RestClient` and the test clients can send a version too (`apiVersionInserter(...)` / `defaultApiVersion(...)` on the builder, `.apiVersion("1.1")` on the request).
 
 | Strategy | Example | Notes |
 |---|---|---|
@@ -810,7 +809,7 @@ class PaymentClientConfig {
 }
 ```
 
-Boot can also set client timeouts and choose the underlying library (JDK `HttpClient`, Apache HttpClient 5, Jetty, Reactor Netty) through properties (`spring.http.client.*` in Boot 3.4+; the prefix changed in Boot 4, check the property reference for your version).
+Boot can also set client timeouts and choose the underlying library (JDK `HttpClient`, Apache HttpClient 5, Jetty, Reactor Netty) through properties: `spring.http.clients.*` in Boot 4 (for example `spring.http.clients.connect-timeout`, `spring.http.clients.read-timeout`, `spring.http.clients.imperative.factory=jdk|http-components|jetty|reactor`); Boot 3.4/3.5 used `spring.http.client.*` (`spring.http.client.factory`), which Boot 4 deprecates.
 
 ### Making calls
 
@@ -939,13 +938,24 @@ class HttpClientsConfig { }
 ```yaml
 spring:
   http:
+    clients:
+      connect-timeout: 1s          # defaults for every auto-configured client
     serviceclient:
-      payments:
+      payments:                    # spring.http.serviceclient.<group>.*
         base-url: https://payments.internal.example.com
+        connect-timeout: 2s
         read-timeout: 3s
 ```
 
-Customise a group's `RestClient.Builder` (interceptors, auth) with a `RestClientHttpServiceGroupConfigurer` bean. This API is new in Framework 7; verify the property prefix and configurer names against the reference for your version, and fall back to the manual factory above if in doubt.
+`@ImportHttpServices` is repeatable and can scan packages instead (`basePackages = "com.example.orders.clients"`); interfaces without a `group` go into a group named `default`. Per-group properties also cover default headers, API versioning, redirects, cookie handling and SSL bundles. Customise a group's `RestClient.Builder` (interceptors, auth) with a `RestClientHttpServiceGroupConfigurer` bean (`WebClientHttpServiceGroupConfigurer` for `WebClient`-backed groups):
+
+```java
+@Bean
+RestClientHttpServiceGroupConfigurer groupHeaders() {
+    return groups -> groups.forEachClient((group, builder) ->
+            builder.defaultHeader("X-Client", "orders-service"));
+}
+```
 
 | | `RestClient` | HTTP interface |
 |---|---|---|
@@ -966,7 +976,7 @@ springdoc-openapi generates an OpenAPI 3 description from your controllers at ru
 <dependency>
     <groupId>org.springdoc</groupId>
     <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-    <version>3.0.0</version>   <!-- check the springdoc site for the version matching your Boot release -->
+    <version>3.2.1</version>   <!-- latest as of December 2026, built against Boot 4.2 -->
 </dependency>
 ```
 
@@ -1030,7 +1040,7 @@ Remember to permit `/v3/api-docs/**` and `/swagger-ui/**` in your security confi
 | Good for | Internal APIs, fast iteration | Public APIs, many consumers, API review before code |
 | Risk | Spec quality drifts (missing descriptions, examples) | Generated code style; build complexity |
 
-For contract-first, the OpenAPI Generator Maven/Gradle plugin with the `spring` generator (`interfaceOnly=true`) generates interfaces your controllers implement. Check the generator's options for Boot 4 support.
+For contract-first, the OpenAPI Generator Maven/Gradle plugin with the `spring` generator (`interfaceOnly=true`) generates interfaces your controllers implement. For Boot 4 set `useSpringBoot4=true` (and `useJackson3=true` for Jackson 3) in `configOptions`; these options exist since OpenAPI Generator 7.16.0.
 
 ---
 
@@ -1229,7 +1239,7 @@ class OrderApiIT {
 }
 ```
 
-On Boot 3, use `WebTestClient` (add `spring-webflux` as a test dependency; it works against MVC servers too) or `TestRestTemplate`. Verify the `@AutoConfigureRestTestClient` annotation name in the Boot 4 testing reference.
+`RestTestClient` lives in `spring-test` (`org.springframework.test.web.servlet.client`); Boot's `@AutoConfigureRestTestClient` (package `org.springframework.boot.resttestclient.autoconfigure`, module `spring-boot-resttestclient`, included in `spring-boot-starter-webmvc-test`) binds it to the running server. In Boot 4, `TestRestTemplate` likewise needs `@AutoConfigureTestRestTemplate`. On Boot 3, use `WebTestClient` (add `spring-webflux` as a test dependency; it works against MVC servers too) or `TestRestTemplate`.
 
 ### Testing outbound clients
 
@@ -1558,7 +1568,7 @@ Orders API  -- 2. Authorization: Bearer eyJ... -->  validates signature (JWKS), 
 
 ### Setup
 
-Starter: `spring-boot-starter-oauth2-resource-server` (Boot 4 also offers it as `spring-boot-starter-security-oauth2-resource-server`; check the starter list for your version).
+Starter: `spring-boot-starter-security-oauth2-resource-server` in Boot 4 (`spring-boot-starter-oauth2-resource-server` in Boot 3; the old name still works in Boot 4 but is deprecated).
 
 ```yaml
 spring:
@@ -1633,7 +1643,7 @@ If the provider issues opaque (non-JWT) tokens, configure `opaquetoken` with the
 
 ### Issuing tokens yourself
 
-A resource server does not issue tokens. For your own authorization server use **Spring Authorization Server** (now part of Spring Security in the 7.x line) or an off-the-shelf provider. Hand-rolling a login endpoint that signs JWTs with a shared secret is a common source of vulnerabilities (no revocation, no key rotation, long-lived tokens); avoid it unless the scope is very small, and then use `NimbusJwtEncoder` with an asymmetric key.
+A resource server does not issue tokens. For your own authorization server use **Spring Authorization Server** (part of Spring Security since 7.0; Boot 4 starter `spring-boot-starter-security-oauth2-authorization-server`) or an off-the-shelf provider. Hand-rolling a login endpoint that signs JWTs with a shared secret is a common source of vulnerabilities (no revocation, no key rotation, long-lived tokens); avoid it unless the scope is very small, and then use `NimbusJwtEncoder` with an asymmetric key.
 
 ### JWT rules of thumb
 
@@ -1653,7 +1663,7 @@ Spring Security has two client-side OAuth2 features:
 | OAuth2 login (`oauth2Login`) | A web application that signs users in through an OpenID Connect provider | Server-rendered apps, backend-for-frontend (BFF) for SPAs |
 | OAuth2 client (`OAuth2AuthorizedClientManager`) | A client obtaining tokens to call another API | Service-to-service calls (client credentials), calling APIs on behalf of the logged-in user |
 
-Starter: `spring-boot-starter-oauth2-client` (also offered under a `spring-boot-starter-security-oauth2-client` name in Boot 4; check the starter list).
+Starter: `spring-boot-starter-security-oauth2-client` in Boot 4 (`spring-boot-starter-oauth2-client` in Boot 3; the old name is deprecated in Boot 4).
 
 ### OAuth2 login
 
@@ -1724,7 +1734,16 @@ RestClient paymentRestClient(RestClient.Builder builder, OAuth2AuthorizedClientM
 }
 ```
 
-`OAuth2ClientHttpRequestInterceptor` was added in Spring Security 6.4. Spring Security 7 also supports annotating HTTP interface methods with `@ClientRegistrationId("payments")`. Verify both against the Security reference for your version; on older versions, obtain the token with `OAuth2AuthorizedClientManager.authorize(...)` in your own interceptor.
+`OAuth2ClientHttpRequestInterceptor` was added in Spring Security 6.4; without a custom resolver it reads the registration id from the request attributes. With HTTP service groups, Spring Security 7 lets you annotate HTTP interface methods, or the whole interface, with `@ClientRegistrationId("payments")` (`org.springframework.security.oauth2.client.annotation`) and register one configurer that adds the interceptor to every group:
+
+```java
+@Bean
+OAuth2RestClientHttpServiceGroupConfigurer oauth2Groups(OAuth2AuthorizedClientManager manager) {
+    return OAuth2RestClientHttpServiceGroupConfigurer.from(manager);
+}
+```
+
+On versions before 6.4, obtain the token with `OAuth2AuthorizedClientManager.authorize(...)` in your own interceptor.
 
 ---
 
@@ -1814,13 +1833,13 @@ Cross-site request forgery tricks a logged-in user's browser into sending a requ
 | SPA using a session cookie (BFF pattern) | Keep it on; token in a cookie the JavaScript reads and echoes in a header |
 | API that accepts both cookies and bearer tokens | Keep it on (cookies make it vulnerable) |
 
-SPA configuration: the SPA reads the `XSRF-TOKEN` cookie and sends it back as the `X-XSRF-TOKEN` header (Angular and Axios do this by default). Recent Spring Security versions have a one-line setup:
+SPA configuration: the SPA reads the `XSRF-TOKEN` cookie and sends it back as the `X-XSRF-TOKEN` header (Angular and Axios do this by default). Spring Security 7 has a one-line setup:
 
 ```java
 http.csrf(csrf -> csrf.spa());
 ```
 
-On versions without `spa()`, the reference documentation shows the equivalent configuration with `CookieCsrfTokenRepository.withHttpOnlyFalse()` and a custom `CsrfTokenRequestHandler`; copy it from the "CSRF > Single-Page Applications" section for your version.
+On Spring Security 6.x, which has no `spa()`, the reference documentation shows the equivalent configuration with `CookieCsrfTokenRepository.withHttpOnlyFalse()` and a custom `CsrfTokenRequestHandler`; copy it from the "CSRF > Single-Page Applications" section for your version.
 
 Disabling CSRF on a cookie-authenticated application is a real vulnerability, not a convenience.
 
@@ -2020,7 +2039,7 @@ Spring Security's migration guides list every removal between major versions; re
 | `allowedOrigins("*")` with credentials | Startup error or rejected requests | Explicit origins or `allowedOriginPatterns` |
 | Default security left in place | Form login page or basic auth prompt on a JSON API; random password | Define your own `SecurityFilterChain` |
 | Rule order wrong in `authorizeHttpRequests` | `anyRequest().authenticated()` before specific rules: startup error; broad rule first: too permissive | Specific rules first, `anyRequest()` last |
-| `hasRole("ROLE_ADMIN")` | Never matches (becomes `ROLE_ROLE_ADMIN`); actually rejected at startup in recent versions | `hasRole("ADMIN")` or `hasAuthority("ROLE_ADMIN")` |
+| `hasRole("ROLE_ADMIN")` | In `authorizeHttpRequests` it fails at startup (`IllegalArgumentException`: `ROLE_` is prepended automatically); in `@PreAuthorize` SpEL the prefix is silently stripped, so it works but is inconsistent | `hasRole("ADMIN")` or `hasAuthority("ROLE_ADMIN")` |
 | Expecting roles from JWT without mapping | 403 although the token has roles | Map the claim with `JwtAuthenticationConverter` or `authorities-claim-name` |
 | No audience validation | Tokens for other APIs accepted | `spring.security.oauth2.resourceserver.jwt.audiences` |
 | CSRF disabled on a cookie-session app | CSRF vulnerability | Keep CSRF on whenever browsers send credentials automatically |
@@ -2142,6 +2161,7 @@ server.forward-headers-strategy: framework
 - [Spring Framework: Spring Web MVC](https://docs.spring.io/spring-framework/reference/web/webmvc.html)
 - [Spring Framework: Error Responses (ProblemDetail)](https://docs.spring.io/spring-framework/reference/web/webmvc/mvc-ann-rest-exceptions.html)
 - [Spring Framework: CORS](https://docs.spring.io/spring-framework/reference/web/webmvc-cors.html)
+- [Spring Framework: API Versioning](https://docs.spring.io/spring-framework/reference/web/webmvc-versioning.html)
 - [Spring Framework: REST Clients (RestClient, WebClient, HTTP interfaces)](https://docs.spring.io/spring-framework/reference/integration/rest-clients.html)
 - [Spring Framework: Spring WebFlux](https://docs.spring.io/spring-framework/reference/web/webflux.html)
 - [Spring Framework: MockMvc](https://docs.spring.io/spring-framework/reference/testing/mockmvc.html)
@@ -2156,6 +2176,7 @@ server.forward-headers-strategy: framework
 - [Spring Security: OAuth2 Resource Server JWT](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html)
 - [Spring Security: OAuth2 Login](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/index.html)
 - [Spring Security: OAuth2 Client](https://docs.spring.io/spring-security/reference/servlet/oauth2/client/index.html)
+- [Spring Security: HTTP Service Clients Integration (@ClientRegistrationId)](https://docs.spring.io/spring-security/reference/features/integrations/rest/http-service-client.html)
 - [Spring Security: Password Storage](https://docs.spring.io/spring-security/reference/features/authentication/password-storage.html)
 - [Spring Security: CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
 - [Spring Security: Testing](https://docs.spring.io/spring-security/reference/servlet/test/index.html)

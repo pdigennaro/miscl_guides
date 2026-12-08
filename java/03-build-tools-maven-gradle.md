@@ -3,7 +3,7 @@
 A Java build tool resolves your dependencies from repositories, compiles your code, runs your tests, packages the result (a JAR, a WAR, a container image) and publishes it so other projects can depend on it. In the Java world there are two that matter: **Maven**, declarative and convention-driven, configured in XML; and **Gradle**, programmable and incremental, configured in Kotlin (or Groovy).
 This guide starts with the concepts both share (coordinates, repositories, scopes, transitive dependencies and conflict resolution), then covers Maven in depth, then Gradle in depth with the Kotlin DSL, and ends with a Maven-to-Gradle mapping table so you can read either build fluently.
 
-Versions are a snapshot as of December 2026: Java 25 LTS, Maven 3.9.x (with notes on Maven 4), Gradle 9.x with the Kotlin DSL. Plugin versions shown in snippets are examples; always check for the latest release before copying them. Language features are in [Java language](01-java-language.md); Spring Boot's own build plugins and packaging (fat jars, layered jars, images, native) are in [Spring Core and Boot](05-spring-core-and-boot.md); test libraries and their wiring are in [Testing, logging and libraries](04-testing-logging-libraries.md).
+Versions are a snapshot as of December 2026: Java 25 LTS, Maven 3.10.x (3.9.x is still maintained; notes on Maven 4), Gradle 9.x with the Kotlin DSL. Plugin and library versions in snippets were the latest stable releases on Maven Central in December 2026; newer ones will follow, so look up the current release before copying them. Language features are in [Java language](01-java-language.md); Spring Boot's own build plugins and packaging (fat jars, layered jars, images, native) are in [Spring Core and Boot](05-spring-core-and-boot.md); test libraries and their wiring are in [Testing, logging and libraries](04-testing-logging-libraries.md).
 
 ## Table of Contents
 
@@ -89,15 +89,15 @@ Every artifact is identified by its **coordinates**:
 |---|---|---|
 | `groupId` | Organisation or project namespace, usually a reversed domain | `com.fasterxml.jackson.core` |
 | `artifactId` | The module name | `jackson-databind` |
-| `version` | The release | `2.20.0` |
+| `version` | The release | `2.23.0` |
 | `classifier` (optional) | A variant of the same version | `sources`, `javadoc`, `tests`, `linux-x86_64` |
 | `type` / extension (optional) | Packaging of the file | `jar` (default), `pom`, `war`, `zip` |
 
 Written in short form as `group:artifact:version` (Gradle style) or `group:artifact:type:classifier:version` (Maven's full form used by some plugins).
 
 ```text
-com.fasterxml.jackson.core:jackson-databind:2.20.0
-org.junit:junit-bom:6.0.1@pom              (Gradle notation for a POM-only artifact)
+com.fasterxml.jackson.core:jackson-databind:2.23.0
+org.junit:junit-bom:6.1.3@pom              (Gradle notation for a POM-only artifact)
 ```
 
 ### Release vs SNAPSHOT versions
@@ -117,11 +117,11 @@ A Maven repository is just an HTTP directory tree derived from the coordinates:
 
 ```text
 https://repo.maven.apache.org/maven2/
-  com/fasterxml/jackson/core/jackson-databind/2.20.0/
-    jackson-databind-2.20.0.pom          <- metadata: dependencies, parent, licences
-    jackson-databind-2.20.0.jar          <- the code
-    jackson-databind-2.20.0-sources.jar  <- classifier "sources"
-    jackson-databind-2.20.0.module       <- Gradle Module Metadata (if published by Gradle)
+  com/fasterxml/jackson/core/jackson-databind/2.23.0/
+    jackson-databind-2.23.0.pom          <- metadata: dependencies, parent, licences
+    jackson-databind-2.23.0.jar          <- the code
+    jackson-databind-2.23.0-sources.jar  <- classifier "sources"
+    jackson-databind-2.23.0.module       <- Gradle Module Metadata (if published by Gradle)
     *.sha1, *.md5, *.asc                 <- checksums and PGP signatures
   com/fasterxml/jackson/core/jackson-databind/maven-metadata.xml  <- list of versions
 ```
@@ -225,7 +225,7 @@ my-app
 +-- lib-x:1.0
 |   +-- jackson-databind:2.17.0
 +-- lib-y:2.0
-    +-- jackson-databind:2.20.0
+    +-- jackson-databind:2.23.0
 ```
 
 Only one `jackson-databind` can be on the classpath. The tools pick differently.
@@ -236,7 +236,7 @@ Maven picks the version **closest to the root** of the tree; on a tie, the **fir
 
 ### Gradle: highest version wins
 
-Gradle performs **conflict resolution by picking the highest version** among all requested ones (2.20.0 here), then honours stronger constraints (`strictly`, `enforcedPlatform`) if declared. This usually does the right thing for compatible upgrades, but can silently upgrade a library across a major version.
+Gradle performs **conflict resolution by picking the highest version** among all requested ones (2.23.0 here), then honours stronger constraints (`strictly`, `enforcedPlatform`) if declared. This usually does the right thing for compatible upgrades, but can silently upgrade a library across a major version.
 
 | | Maven | Gradle |
 |---|---|---|
@@ -330,8 +330,8 @@ The **Project Object Model** (`pom.xml`) describes the project declaratively. Yo
         <!-- Used by plugins for reproducible timestamps in archives -->
         <project.build.outputTimestamp>2026-12-01T00:00:00Z</project.build.outputTimestamp>
 
-        <junit.version>6.0.1</junit.version>
-        <assertj.version>3.27.6</assertj.version>
+        <junit.version>6.1.3</junit.version>
+        <assertj.version>3.27.7</assertj.version>
     </properties>
 
     <dependencyManagement>
@@ -351,7 +351,7 @@ The **Project Object Model** (`pom.xml`) describes the project declaratively. Yo
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.20.0</version>
+            <version>2.23.0</version>
         </dependency>
 
         <dependency>
@@ -375,17 +375,17 @@ The **Project Object Model** (`pom.xml`) describes the project declaratively. Yo
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
-                    <version>3.14.1</version>
+                    <version>3.16.0</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
-                    <version>3.5.4</version>
+                    <version>3.6.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-jar-plugin</artifactId>
-                    <version>3.4.2</version>
+                    <version>3.5.1</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -484,7 +484,7 @@ mvn verify                      # run all phases up to and including verify
 mvn clean install               # clean lifecycle, then default lifecycle up to install
 mvn compiler:compile            # run a single goal only (no earlier phases!)
 mvn dependency:tree             # plugin goal not bound to any phase
-mvn org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree   # fully-qualified goal
+mvn org.apache.maven.plugins:maven-dependency-plugin:3.11.0:tree   # fully-qualified goal
 ```
 
 Plugin prefixes (`dependency`, `compiler`, `versions`) resolve via the `org.apache.maven.plugins` and `org.codehaus.mojo` groups by default.
@@ -507,7 +507,7 @@ Plugin prefixes (`dependency`, `compiler`, `versions`) resolve via the `org.apac
 <plugin>
     <groupId>org.codehaus.mojo</groupId>
     <artifactId>build-helper-maven-plugin</artifactId>
-    <version>3.6.1</version>
+    <version>3.9.0</version>
     <executions>
         <execution>
             <id>add-generated-sources</id>          <!-- unique per plugin -->
@@ -561,7 +561,7 @@ Everything Maven does is done by plugins. Always pin their versions in `<pluginM
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-compiler-plugin</artifactId>
-    <version>3.14.1</version>
+    <version>3.16.0</version>
     <configuration>
         <release>25</release>                  <!-- or the maven.compiler.release property -->
         <parameters>true</parameters>          <!-- keep parameter names; Spring and Jackson use them -->
@@ -602,7 +602,7 @@ Since compiler plugin 3.12, `annotationProcessorPaths` can omit `<version>` when
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-surefire-plugin</artifactId>
-    <version>3.5.4</version>
+    <version>3.6.1</version>
     <configuration>
         <!-- Tag-based filtering for JUnit Jupiter -->
         <excludedGroups>slow</excludedGroups>
@@ -614,7 +614,7 @@ Since compiler plugin 3.12, `annotationProcessorPaths` can omit `<version>` when
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-failsafe-plugin</artifactId>
-    <version>3.5.4</version>
+    <version>3.6.1</version>
     <executions>
         <execution>
             <goals>
@@ -638,7 +638,7 @@ A plain `jar` contains only your classes. To run it with `java -jar`, you need a
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-jar-plugin</artifactId>
-    <version>3.4.2</version>
+    <version>3.5.1</version>
     <configuration>
         <archive>
             <manifest>
@@ -667,7 +667,7 @@ Options to ship dependencies:
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-shade-plugin</artifactId>
-    <version>3.6.1</version>
+    <version>3.6.2</version>
     <executions>
         <execution>
             <phase>package</phase>
@@ -714,7 +714,7 @@ Guards rules that should never be broken. Put it in the parent POM.
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-enforcer-plugin</artifactId>
-    <version>3.6.2</version>
+    <version>3.7.0</version>
     <executions>
         <execution>
             <id>enforce</id>
@@ -803,12 +803,12 @@ Automated alternatives: Dependabot and Renovate both understand Maven and Gradle
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
-            <version>33.5.0-jre</version>
+            <version>33.8.0-jre</version>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
-            <version>42.7.8</version>
+            <version>42.7.15</version>
             <scope>runtime</scope>           <!-- default scope for children that omit it -->
         </dependency>
     </dependencies>
@@ -844,14 +844,14 @@ A **BOM** is a POM with `<packaging>pom</packaging>` that contains only a `<depe
         <dependency>
             <groupId>com.fasterxml.jackson</groupId>
             <artifactId>jackson-bom</artifactId>
-            <version>2.20.0</version>
+            <version>2.23.0</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
         <dependency>
             <groupId>org.junit</groupId>
             <artifactId>junit-bom</artifactId>
-            <version>6.0.1</version>
+            <version>6.1.3</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -1187,14 +1187,14 @@ Do not use Maven profiles to build different artifacts per environment (`-Pprod`
 The wrapper pins the Maven version per project, so everyone (and CI) uses the same one without installing it.
 
 ```bash
-mvn wrapper:wrapper -Dmaven=3.9.11      # generate mvnw, mvnw.cmd and .mvn/wrapper/
+mvn wrapper:wrapper -Dmaven=3.10.2      # generate mvnw, mvnw.cmd and .mvn/wrapper/
 ./mvnw verify                            # Linux/macOS
 mvnw.cmd verify                          # Windows
 ```
 
 ```properties
 # .mvn/wrapper/maven-wrapper.properties
-distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
+distributionUrl=https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.2/apache-maven-3.10.2-bin.zip
 ```
 
 Commit `mvnw`, `mvnw.cmd` and `.mvn/wrapper/maven-wrapper.properties`. The current wrapper (3.3.x) defaults to the `only-script` type, which needs no `maven-wrapper.jar`. Set `distributionSha256Sum` in the properties file to verify the download.
@@ -1319,7 +1319,7 @@ Maven Central is operated by Sonatype. The legacy OSSRH (`oss.sonatype.org`) pub
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-source-plugin</artifactId>
-                <version>3.3.1</version>
+                <version>3.4.0</version>
                 <executions>
                     <execution><id>attach-sources</id><goals><goal>jar-no-fork</goal></goals></execution>
                 </executions>
@@ -1343,7 +1343,7 @@ Maven Central is operated by Sonatype. The legacy OSSRH (`oss.sonatype.org`) pub
             <plugin>
                 <groupId>org.sonatype.central</groupId>
                 <artifactId>central-publishing-maven-plugin</artifactId>
-                <version>0.9.0</version>
+                <version>0.12.0</version>
                 <extensions>true</extensions>
                 <configuration>
                     <publishingServerId>central</publishingServerId>   <!-- token in settings.xml -->
@@ -1359,7 +1359,7 @@ Maven Central is operated by Sonatype. The legacy OSSRH (`oss.sonatype.org`) pub
 ./mvnw -B -Prelease -Drevision=1.4.0 deploy
 ```
 
-Releases on Central are permanent: you cannot delete or overwrite a version. Check the published plugin versions and the Portal documentation before your first release, because this area changed significantly in 2024-2025.
+Releases on Central are permanent: you cannot delete or overwrite a version. OSSRH was shut down on June 30, 2025; old `nexus-staging-maven-plugin` setups and `oss.sonatype.org` URLs no longer work. The plugin's defaults are `publishingServerId=central` (the `<server>` id in `settings.xml` holding your Portal user token) and `autoPublish=false`; with `autoPublish=true` you can add `<waitUntil>published</waitUntil>` to block until the release is live.
 
 ### Release process options
 
@@ -1373,22 +1373,22 @@ Releases on Central are permanent: you cannot delete or overwrite a version. Che
 
 ## 13. Maven 4 notes
 
-Maven 4 is the first major Maven release in over a decade. It went through a long series of release candidates during 2025; check `maven.apache.org` for whether a final 4.0.x release is available and whether your plugins support it before migrating. The core ideas, phases and POM format stay the same; the changes below are the ones you will notice. (I am not certain of the final GA date; treat details here as "as of the release candidates".)
+Maven 4 is the first major Maven release in over a decade. As of December 2026 it is still a release candidate (latest: 4.0.0-rc-7, September 2026); the Maven download page recommends 3.10.x for production. The core ideas, phases and POM format stay the same; the changes below are the ones you will notice (as described in "What's new in Maven 4" for rc-7).
 
 | Change | What it means |
 |---|---|
 | Requires Java 17+ to **run** Maven | Your project can still target older Java with `release` |
-| **Build POM vs consumer POM** | The POM you write can use new features; Maven publishes a cleaned, flattened "consumer POM" for users. No more `flatten-maven-plugin` for `${revision}` |
+| **Build POM vs consumer POM** | The POM you write can use new features; Maven deploys a Maven-3-compatible "consumer POM" as the artifact's POM and the full build POM next to it (`-build.pom`). Flattening the consumer POM is opt-in (`maven.consumer.pom.flatten=true`). CI-friendly versions (`${revision}`) are fully supported, so no more `flatten-maven-plugin` for them |
 | Model version **4.1.0** | Opt in with `<modelVersion>4.1.0</modelVersion>` and namespace `http://maven.apache.org/POM/4.1.0` to use new features; `4.0.0` POMs keep working |
 | `<subprojects>` | New name for `<modules>` (the old element still works) |
 | Parent inference | In 4.1.0 POMs, `<parent/>` can omit coordinates when the parent is in the parent directory; children can omit their version and sibling dependency versions in the reactor |
 | `bom` packaging | `<packaging>bom</packaging>` generates a proper BOM from a project |
 | Lifecycle `before:` / `after:` hooks | Bind executions to e.g. `before:integration-test`, `after:package` |
 | Resume with `-r` | Resume a failed build where it stopped without remembering `-rf :module` |
-| Stricter validation | Duplicate dependencies, missing plugin versions and other warnings may become errors (`--fail-on-severity`) |
-| New resolver and API | Plugins built on the new Maven 4 API; most 3.x plugins still work, some old ones need updates |
+| Stricter validation | Duplicate dependencies, missing plugin versions and other warnings may become errors; `--fail-on-severity WARN` (`-fos`) fails the build on warnings |
+| New resolver and API | Resolver 2.x; a new immutable plugin API, still marked experimental in 4.0.0 (plugin authors are advised to keep using the 3.x API). Most 3.x plugins still work, some old ones need updates |
 
-Practical advice: keep building with Maven 3.9.x on `modelVersion 4.0.0` until your plugin stack is verified; try Maven 4 by switching the wrapper's `distributionUrl` on a branch.
+Practical advice: keep building with Maven 3.10.x on `modelVersion 4.0.0` until your plugin stack is verified; try Maven 4 by switching the wrapper's `distributionUrl` on a branch.
 
 ---
 
@@ -1457,7 +1457,7 @@ Rules:
 
 - Use `tasks.register(...)` (lazy) rather than `tasks.create(...)` (eager).
 - Use `tasks.named("x")` or `tasks.withType<T>().configureEach {}` rather than `tasks.getByName` / `tasks.withType<T> {}` eager forms. In the Kotlin DSL, `tasks.test { }` and `tasks.jar { }` are generated lazy accessors.
-- Use `layout.buildDirectory` rather than the removed `buildDir` property.
+- Use `layout.buildDirectory` rather than the deprecated `buildDir` property.
 - Read environment variables and system properties through `providers.environmentVariable("X")` / `providers.gradleProperty("x")`, which the configuration cache can track.
 
 ### Running Gradle
@@ -1577,7 +1577,7 @@ tasks.withType<JavaCompile>().configureEach {
 }
 ```
 
-Gradle 9 itself requires Java 17 or newer to run. Check the Gradle compatibility matrix for the first Gradle version that supports running on, or compiling for, a new Java release (Java 25 support arrived in the Gradle 9.x line).
+Gradle 9 itself requires Java 17 or newer to run. The Gradle compatibility matrix lists the first Gradle version that supports running on, or compiling for, each Java release: Java 25 needs Gradle 9.1.0 or newer (Java 26 needs 9.4.0).
 
 ### Source sets
 
@@ -1600,10 +1600,10 @@ sourceSets {
 
 ```kotlin
 dependencies {
-    implementation("com.google.guava:guava:33.5.0-jre")        // string notation
+    implementation("com.google.guava:guava:33.8.0-jre")        // string notation
     implementation(libs.jackson.databind)                       // version catalog (preferred)
     implementation(project(":inventory-domain"))                // another project in the build
-    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.0.0"))  // BOM
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.0"))  // BOM
     compileOnly(libs.lombok)
     annotationProcessor(libs.lombok)
     runtimeOnly(libs.postgresql)
@@ -1666,7 +1666,7 @@ Use `mavenLocal()` only for short local experiments: it makes builds depend on w
 dependencies {
     // Constraints affect versions without adding a dependency (like Maven dependencyManagement)
     constraints {
-        implementation("com.fasterxml.jackson.core:jackson-databind:2.20.0") {
+        implementation("com.fasterxml.jackson.core:jackson-databind:2.23.0") {
             because("CVE fix; older versions come in transitively from lib-x")
         }
     }
@@ -1674,7 +1674,7 @@ dependencies {
     implementation("org.slf4j:slf4j-api") {
         version {
             strictly("[2.0, 3.0[")    // fail if anything forces a version outside this range
-            prefer("2.0.17")
+            prefer("2.0.20")
         }
     }
 }
@@ -1682,10 +1682,10 @@ dependencies {
 
 | Version declaration | Meaning |
 |---|---|
-| `"2.20.0"` | Required: at least this, can be upgraded by conflict resolution |
-| `strictly("2.20.0")` | Exactly this; downgrades others; fails if incompatible |
-| `require("2.20.0")` | Same as plain version |
-| `prefer("2.20.0")` | Use if nothing else says otherwise |
+| `"2.23.0"` | Required: at least this, can be upgraded by conflict resolution |
+| `strictly("2.23.0")` | Exactly this; downgrades others; fails if incompatible |
+| `require("2.23.0")` | Same as plain version |
+| `prefer("2.23.0")` | Use if nothing else says otherwise |
 | `reject("2.19.1")` | Never use this version |
 | `"2.+"`, `"[2.0, 3.0)"` | Dynamic; non-reproducible unless you use dependency locking |
 
@@ -1697,11 +1697,11 @@ configurations.configureEach {
         failOnVersionConflict()                      // like Maven's dependencyConvergence
         cacheChangingModulesFor(0, "seconds")        // always re-check SNAPSHOTs
         // Last resort: force a version
-        force("commons-io:commons-io:2.20.0")
+        force("commons-io:commons-io:2.22.0")
         // Replace one module with another everywhere
         dependencySubstitution {
             substitute(module("commons-logging:commons-logging"))
-                .using(module("org.slf4j:jcl-over-slf4j:2.0.17"))
+                .using(module("org.slf4j:jcl-over-slf4j:2.0.20"))
         }
     }
 }
@@ -1777,14 +1777,14 @@ A version catalog (`gradle/libs.versions.toml`) is the standard place to declare
 ```toml
 # gradle/libs.versions.toml
 [versions]
-jackson = "2.20.0"
-junit = "6.0.1"
-assertj = "3.27.6"
-mockito = "5.20.0"
+jackson = "2.23.0"
+junit = "6.1.3"
+assertj = "3.27.7"
+mockito = "5.25.0"
 testcontainers = "2.0.5"
-lombok = "1.18.42"
-spring-boot = "4.0.0"
-spotless = "8.0.0"
+lombok = "1.18.48"
+spring-boot = "4.2.0"
+spotless = "8.12.0"
 
 [libraries]
 jackson-bom = { module = "com.fasterxml.jackson:jackson-bom", version.ref = "jackson" }
@@ -1798,7 +1798,7 @@ mockito-junit-jupiter = { module = "org.mockito:mockito-junit-jupiter", version.
 testcontainers-bom = { module = "org.testcontainers:testcontainers-bom", version.ref = "testcontainers" }
 testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter" }
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
-postgresql = { module = "org.postgresql:postgresql", version = "42.7.8" }
+postgresql = { module = "org.postgresql:postgresql", version = "42.7.15" }
 
 [bundles]
 testing = ["junit-jupiter", "assertj-core", "mockito-core", "mockito-junit-jupiter"]
@@ -1838,7 +1838,7 @@ A catalog is **not** a platform: it only declares coordinates for you to use. It
 
 ```kotlin
 dependencies {
-    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.0.0"))
+    implementation(platform("org.springframework.boot:spring-boot-dependencies:4.2.0"))
     implementation("com.fasterxml.jackson.core:jackson-databind")   // no version needed
 }
 ```
@@ -2054,7 +2054,7 @@ plugins {
 
 dependencies {
     // Third-party plugins your conventions apply must be dependencies here
-    implementation("com.diffplug.spotless:spotless-plugin-gradle:8.0.0")
+    implementation("com.diffplug.spotless:spotless-plugin-gradle:8.12.0")
 }
 ```
 
@@ -2182,19 +2182,19 @@ Run `./gradlew build --configuration-cache` and read the HTML report Gradle prin
 ### The Gradle Wrapper
 
 ```bash
-gradle wrapper --gradle-version 9.2.1 --distribution-type bin
-./gradlew wrapper --gradle-version 9.2.1     # upgrade from an existing wrapper (run twice to update the scripts too)
+gradle wrapper --gradle-version 9.9.3 --distribution-type bin
+./gradlew wrapper --gradle-version 9.9.3     # upgrade from an existing wrapper (run twice to update the scripts too)
 ```
 
 ```properties
 # gradle/wrapper/gradle-wrapper.properties
-distributionUrl=https\://services.gradle.org/distributions/gradle-9.2.1-bin.zip
+distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.3-bin.zip
 distributionSha256Sum=<sha256 from gradle.org/release-checksums>
 networkTimeout=10000
 validateDistributionUrl=true
 ```
 
-Commit `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` and `gradle-wrapper.properties`. In CI, `gradle/actions/wrapper-validation` (or `setup-gradle`, which includes it) verifies that the wrapper JAR is an official one. (The patch version shown is an example; use the current 9.x release.)
+Commit `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` and `gradle-wrapper.properties`. In CI, `gradle/actions/wrapper-validation` (or `setup-gradle`, which includes it) verifies that the wrapper JAR is an official one. (9.9.3 was the current release in December 2026.)
 
 ### Upgrading Gradle major versions
 
@@ -2202,7 +2202,7 @@ Commit `gradlew`, `gradlew.bat`, `gradle/wrapper/gradle-wrapper.jar` and `gradle
 2. Run `./gradlew build --warning-mode=all` and fix every deprecation; they become errors in the next major.
 3. Upgrade the wrapper; update plugins (Spring Boot, Kotlin, Spotless) to versions that support the new Gradle.
 
-Notable Gradle 9 changes: Java 17 required to run Gradle; configuration cache is the preferred mode; Kotlin DSL on Kotlin 2.x; JUnit Platform launcher no longer injected automatically (declare `junit-platform-launcher` as `testRuntimeOnly`); many long-deprecated APIs removed (`buildDir`, convention objects, `project.exec` in favour of `ExecOperations`/`providers.exec`). Check the official upgrade guide for your exact versions.
+Notable Gradle 9 changes: Java 17 required to run Gradle; configuration cache is the preferred mode of execution (encouraged, not yet on by default); Kotlin DSL on Kotlin 2.2; Gradle no longer loads test framework dependencies from its own distribution, so declare `junit-platform-launcher` as `testRuntimeOnly` (test suites with `useJUnitJupiter()` add it for you); long-deprecated APIs removed (convention objects, `project.exec`/`javaexec` in favour of `ExecOperations`/`providers.exec`). `buildDir` is deprecated (use `layout.buildDirectory`) but still present in 9.x. See the official upgrade guide for the full list.
 
 ### maven-publish
 
@@ -2381,7 +2381,7 @@ Spring Boot can include a CycloneDX SBOM in the application and expose it via Ac
 |---|---|---|
 | Apache Ant | `build.xml` with `<target>`s and `<javac>` tasks, JARs in `lib/` | Maven or Gradle; Ant tasks can be called from Gradle (`ant.importBuild`) during migration |
 | Ant + Ivy | `ivy.xml` for dependencies | Maven or Gradle dependency management |
-| Maven 2 | No plugin versions, `<reporting>` heavy POMs, `mvn site` everywhere | Maven 3.9 with pinned plugin versions |
+| Maven 2 | No plugin versions, `<reporting>` heavy POMs, `mvn site` everywhere | Maven 3.10 with pinned plugin versions |
 | `<source>`/`<target>` 1.8 | `maven.compiler.source` / `target` properties | `maven.compiler.release` |
 | `system` scope with `<systemPath>` | JARs committed into the repo | Upload to a repository manager, or `install:install-file` into a file-based repo |
 | Groovy DSL | `build.gradle`, single quotes, `apply plugin: 'java'` | Kotlin DSL, `plugins { }` block |
@@ -2391,7 +2391,7 @@ Spring Boot can include a CycloneDX SBOM in the application and expose it via Ac
 | `ext { }` / `extra` properties for versions | `ext.springVersion = ...` | Version catalog |
 | `io.spring.dependency-management` plugin | `dependencyManagement { imports { mavenBom(...) } }` in Gradle | Native `platform(...)` (the plugin still works and Boot docs still mention it) |
 | `jcenter()` repository | Sunset by JFrog; read-only | `mavenCentral()` |
-| `buildDir`, `project.exec`, `tasks.create` | Removed or discouraged in Gradle 9 | `layout.buildDirectory`, `ExecOperations` / `providers.exec`, `tasks.register` |
+| `buildDir`, `project.exec`, `tasks.create` | Removed (`project.exec`) or deprecated | `layout.buildDirectory`, `ExecOperations` / `providers.exec`, `tasks.register` |
 | OSSRH / `nexus-staging-maven-plugin` / `oss.sonatype.org` | Old Central publishing guides | Central Publisher Portal (section 12) |
 | `mvn clean install` everywhere | Habit from single-module days | `mvn verify`; reactor resolves siblings |
 
@@ -2455,13 +2455,13 @@ Spring Boot can include a CycloneDX SBOM in the application and expose it via Ac
 </properties>
 <dependencyManagement><dependencies>
     <dependency>
-        <groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>6.0.1</version>
+        <groupId>org.junit</groupId><artifactId>junit-bom</artifactId><version>6.1.3</version>
         <type>pom</type><scope>import</scope>
     </dependency>
 </dependencies></dependencyManagement>
 <dependencies>
     <dependency><groupId>org.postgresql</groupId><artifactId>postgresql</artifactId>
-        <version>42.7.8</version><scope>runtime</scope></dependency>
+        <version>42.7.15</version><scope>runtime</scope></dependency>
     <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>
         <scope>test</scope></dependency>
 </dependencies>
@@ -2473,7 +2473,7 @@ Spring Boot can include a CycloneDX SBOM in the application and expose it via Ac
 ./mvnw dependency:tree -Dverbose -Dincludes=com.fasterxml.jackson.core
 ./mvnw versions:display-dependency-updates
 ./mvnw help:effective-pom
-mvn wrapper:wrapper -Dmaven=3.9.11
+mvn wrapper:wrapper -Dmaven=3.10.2
 ```
 
 ```kotlin
@@ -2499,7 +2499,7 @@ tasks.test { useJUnitPlatform() }
 ./gradlew :app:dependencies --configuration runtimeClasspath
 ./gradlew :app:dependencyInsight --dependency jackson-databind
 ./gradlew build --scan
-./gradlew wrapper --gradle-version 9.2.1
+./gradlew wrapper --gradle-version 9.9.3
 ```
 
 | Task | Maven | Gradle |
@@ -2534,8 +2534,8 @@ tasks.test { useJUnitPlatform() }
 - [Maven: POM Reference](https://maven.apache.org/pom.html)
 - [Maven: Settings Reference](https://maven.apache.org/settings.html)
 - [Maven: Plugins index](https://maven.apache.org/plugins/index.html)
-- [Maven Wrapper](https://maven.apache.org/wrapper/)
-- [Maven: CI Friendly Versions](https://maven.apache.org/maven-ci-friendly.html)
+- [Maven Wrapper](https://maven.apache.org/tools/wrapper/)
+- [Maven: CI Friendly Versions](https://maven.apache.org/guides/mini/guide-maven-ci-friendly.html)
 - [Maven 4 (What's new)](https://maven.apache.org/whatsnewinmaven4.html)
 - [Maven Enforcer: built-in rules](https://maven.apache.org/enforcer/enforcer-rules/index.html)
 - [Gradle User Manual](https://docs.gradle.org/current/userguide/userguide.html)
@@ -2552,4 +2552,5 @@ tasks.test { useJUnitPlatform() }
 - [Gradle: Compatibility matrix](https://docs.gradle.org/current/userguide/compatibility.html)
 - [Gradle: Upgrading to Gradle 9](https://docs.gradle.org/current/userguide/upgrading_major_version_9.html)
 - [Sonatype Central: Publishing requirements](https://central.sonatype.org/publish/requirements/)
+- [Sonatype Central: Publishing with the Maven plugin](https://central.sonatype.org/publish/publish-portal-maven/)
 - [JDK 25 javac tool reference](https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html)

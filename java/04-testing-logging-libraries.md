@@ -3,7 +3,7 @@
 Almost every Java project, whatever framework it uses, ends up with the same supporting cast: **JUnit** to run tests, **AssertJ** to write readable assertions, **Mockito** to replace collaborators, **Testcontainers** to test against real databases and brokers, **SLF4J** with **Logback** or **Log4j2** for logging, **Jackson** for JSON, and often **Lombok** and **MapStruct** to cut boilerplate.
 This guide covers each of them in enough depth to use them well: how they fit together, how to wire them into Maven and Gradle, idiomatic usage, and the traps that cost hours. Examples use the small orders service from the rest of the series (`com.example.orders`: `Order`, `OrderItem`, `OrderStatus`, `OrderService`, `OrderRepository`).
 
-Versions are a snapshot as of December 2026: Java 25, JUnit 6 (the Jupiter API is the same one introduced in JUnit 5), AssertJ 3.27, Mockito 5, Testcontainers 2.0, SLF4J 2.0, Logback 1.5, Log4j 2.25, Jackson 2.20 and 3.0, Lombok 1.18, MapStruct 1.6. Check for newer releases before copying version numbers. Build-tool mechanics (BOMs, scopes, annotation processors) are in [Build tools](03-build-tools-maven-gradle.md); Spring's test slices, `@MockitoBean` and Boot logging configuration are in [Spring Core and Boot](05-spring-core-and-boot.md); web-layer tests are in [Spring Web and Security](06-spring-web-and-security.md); database tests with Testcontainers are in [Spring Data and Messaging](07-spring-data-and-messaging.md).
+Versions are a snapshot as of December 2026: Java 25, JUnit 6 (the Jupiter API is the same one introduced in JUnit 5), AssertJ 3.27, Mockito 5, Testcontainers 2.0, SLF4J 2.0, Logback 1.6, Log4j 2.26, Jackson 2.23 and 3.3, Lombok 1.18, MapStruct 1.6. Version numbers in snippets were the latest stable releases on Maven Central in December 2026; look up the current release before copying them. Build-tool mechanics (BOMs, scopes, annotation processors) are in [Build tools](03-build-tools-maven-gradle.md); Spring's test slices, `@MockitoBean` and Boot logging configuration are in [Spring Core and Boot](05-spring-core-and-boot.md); web-layer tests are in [Spring Web and Security](06-spring-web-and-security.md); database tests with Testcontainers are in [Spring Data and Messaging](07-spring-data-and-messaging.md).
 
 ## Table of Contents
 
@@ -63,9 +63,9 @@ Use BOMs so families of artifacts stay aligned (see [Build tools](03-build-tools
 ```xml
 <properties>
     <maven.compiler.release>25</maven.compiler.release>
-    <junit.version>6.0.1</junit.version>
-    <mockito.version>5.20.0</mockito.version>
-    <assertj.version>3.27.6</assertj.version>
+    <junit.version>6.1.3</junit.version>
+    <mockito.version>5.25.0</mockito.version>
+    <assertj.version>3.27.7</assertj.version>
     <testcontainers.version>2.0.5</testcontainers.version>
     <!-- Default so that @{argLine} works even when nothing else sets it -->
     <argLine/>
@@ -161,9 +161,9 @@ Use BOMs so families of artifacts stay aligned (see [Build tools](03-build-tools
 ```toml
 # gradle/libs.versions.toml (excerpt)
 [versions]
-junit = "6.0.1"
-mockito = "5.20.0"
-assertj = "3.27.6"
+junit = "6.1.3"
+mockito = "5.25.0"
+assertj = "3.27.7"
 testcontainers = "2.0.5"
 
 [libraries]
@@ -213,12 +213,12 @@ JUnit 6.0 (released in late 2025) keeps the **Jupiter programming model unchange
 
 | Topic | JUnit 5.x | JUnit 6.x |
 |---|---|---|
-| Version numbers | Platform 1.x, Jupiter 5.x, Vintage 5.x | One version for everything (6.0.x) |
+| Version numbers | Platform 1.x, Jupiter 5.x, Vintage 5.x | One version for everything (6.x.y) |
 | Java baseline | Java 8 | Java 17 |
 | JUnit 4 support (Vintage engine) | Supported | Deprecated |
 | Nullability | Undocumented | Annotated with JSpecify |
 
-Coordinates (`org.junit.jupiter:junit-jupiter`, `org.junit:junit-bom`) are the same; you change only the BOM version. If you are on 5.x, everything in this guide applies except where marked. (I am confident of the unchanged API and the unified versioning; consult the JUnit 6 release notes for the complete list of removals.)
+Coordinates (`org.junit.jupiter:junit-jupiter`, `org.junit:junit-bom`) are the same; you change only the BOM version. If you are on 5.x, everything in this guide applies except where marked. JUnit 6.0.0 was released on September 30, 2025; it also removed `junit-platform-runner` (the JUnit 4 `JUnitPlatform` runner), long-deprecated APIs and support for Surefire/Failsafe older than 3.0.0 (see the 6.0.0 release notes for the full list).
 
 ---
 
@@ -1356,7 +1356,7 @@ JaCoCo instruments bytecode with a Java agent and reports line and branch covera
 <plugin>
     <groupId>org.jacoco</groupId>
     <artifactId>jacoco-maven-plugin</artifactId>
-    <version>0.8.14</version>
+    <version>0.8.16</version>
     <executions>
         <execution><id>prepare</id><goals><goal>prepare-agent</goal></goals></execution>
         <execution><id>report</id><phase>verify</phase><goals><goal>report</goal></goals></execution>
@@ -1369,7 +1369,7 @@ plugins { jacoco }
 tasks.jacocoTestReport { dependsOn(tasks.test) }
 ```
 
-`prepare-agent` sets the `argLine` property, which is why Surefire configuration must use `@{argLine}` rather than overwrite it. Each JaCoCo release supports class files up to a specific Java version; use a release that officially supports Java 25 (check the JaCoCo changelog). Treat coverage as a way to find untested code, not as a quality score; 100% line coverage with no meaningful assertions proves nothing.
+`prepare-agent` sets the `argLine` property, which is why Surefire configuration must use `@{argLine}` rather than overwrite it. Each JaCoCo release supports class files up to a specific Java version; use 0.8.14 or newer, the first release that officially supports Java 25 (0.8.16 supports up to Java 27). Treat coverage as a way to find untested code, not as a quality score; 100% line coverage with no meaningful assertions proves nothing.
 
 ### Running subsets
 
@@ -1398,7 +1398,7 @@ Libraries should log only through a facade, so the application decides the backe
 |---|---|---|
 | **SLF4J** 2.x | Facade | The de-facto standard API; used by Spring, Hibernate, Camel, Kafka clients and most libraries |
 | **Logback** 1.5 | Backend (native SLF4J implementation) | Spring Boot's default |
-| **Log4j2** (2.25) | Backend, and also an API (`log4j-api`) | Strong async performance, rich plugins; Quarkus and some Apache projects use it or its API |
+| **Log4j2** (2.26) | Backend, and also an API (`log4j-api`) | Strong async performance, rich plugins; Quarkus and some Apache projects use it or its API |
 | `java.util.logging` (JUL) | JDK built-in backend + API | Used by some JDK internals and older libraries; bridge it to SLF4J |
 | `System.Logger` (Java 9+) | JDK facade | JDK's own facade; can route to SLF4J via `slf4j-jdk-platform-logging` |
 | Apache Commons Logging (JCL) | Old facade | Legacy; Spring 5+ ships its own JCL bridge (`spring-jcl`) |
@@ -1439,21 +1439,21 @@ Exactly **one** backend should be on the runtime classpath. Bridges must never f
 <dependency>
     <groupId>org.slf4j</groupId>
     <artifactId>slf4j-api</artifactId>
-    <version>2.0.17</version>
+    <version>2.0.20</version>
 </dependency>
 <!-- Application only: one backend, at runtime -->
 <dependency>
     <groupId>ch.qos.logback</groupId>
     <artifactId>logback-classic</artifactId>
-    <version>1.5.20</version>
+    <version>1.6.8</version>
     <scope>runtime</scope>
 </dependency>
 ```
 
 ```kotlin
 dependencies {
-    implementation("org.slf4j:slf4j-api:2.0.17")
-    runtimeOnly("ch.qos.logback:logback-classic:1.5.20")
+    implementation("org.slf4j:slf4j-api:2.0.20")
+    runtimeOnly("ch.qos.logback:logback-classic:1.6.8")
 }
 ```
 
@@ -1675,7 +1675,7 @@ Log4j 2 is a complete rewrite of Log4j 1 with its own API (`log4j-api`) and impl
         <dependency>
             <groupId>org.apache.logging.log4j</groupId>
             <artifactId>log4j-bom</artifactId>
-            <version>2.25.2</version>
+            <version>2.26.1</version>
             <type>pom</type>
             <scope>import</scope>
         </dependency>
@@ -1880,8 +1880,9 @@ Plain-text logs are for humans; log platforms (Elasticsearch/OpenSearch, Loki, S
 <dependency>
     <groupId>net.logstash.logback</groupId>
     <artifactId>logstash-logback-encoder</artifactId>
-    <version>8.1</version>
-    <scope>runtime</scope>
+    <version>9.0</version>
+    <!-- compile scope (the default): the code below imports StructuredArguments.
+         Use <scope>runtime</scope> if you only reference the encoder from logback.xml. -->
 </dependency>
 ```
 
@@ -1905,7 +1906,7 @@ import static net.logstash.logback.argument.StructuredArguments.kv;
 log.info("Order placed {}", kv("orderId", order.id()));   // message "Order placed orderId=..." plus a JSON field
 ```
 
-With SLF4J 2's `addKeyValue` (section 12) you can attach fields through the standard API instead of an encoder-specific one; check that your encoder version emits SLF4J key-value pairs.
+With SLF4J 2's `addKeyValue` (section 12) you can attach fields through the standard API instead of an encoder-specific one; `LogstashEncoder` writes SLF4J key-value pairs as JSON fields by default (`<includeKeyValuePairs>false</includeKeyValuePairs>` turns this off). Version 9.0 (the current release, Java 17+) was built against Logback 1.5; its compatibility with Logback 1.6 is not stated in its documentation, so test the pair before upgrading.
 
 ### Log4j2 JSON Template Layout
 
@@ -1943,9 +1944,9 @@ Jackson 3.0 was released in late 2025, and Spring Boot 4 / Spring Framework 7 us
 | Exceptions | Checked `JsonProcessingException` / `IOException` | Unchecked `JacksonException` |
 | `java.time` support | Needs `jackson-datatype-jsr310` module | Built into databind |
 | Java baseline | Java 8 | Java 17 |
-| Defaults | Dates as timestamps unless disabled | Several defaults changed (for example ISO-8601 date strings) |
+| Defaults | Dates as timestamps unless disabled | Several defaults changed: `WRITE_DATES_AS_TIMESTAMPS` is off, so dates are ISO-8601 strings (the feature moved to `DateTimeFeature`) |
 
-The examples below use the **Jackson 2** API because it is what most existing code and documentation shows; with Jackson 3, the annotations stay the same, you build the mapper with `JsonMapper.builder()`, change the `com.fasterxml.jackson.databind` imports to `tools.jackson.databind`, and drop `throws` clauses. Check the official Jackson 3 migration guide for renamed features and changed defaults; I have not listed every one here.
+The examples below use the **Jackson 2** API because it is what most existing code and documentation shows; with Jackson 3, the annotations stay the same, you build the mapper with `JsonMapper.builder()`, change the `com.fasterxml.jackson.databind` imports to `tools.jackson.databind`, and drop `throws` clauses. The official [Migrating to Jackson 3](https://github.com/FasterXML/jackson/blob/main/jackson3/MIGRATING_TO_JACKSON_3.md) guide lists every renamed class and feature and every changed default.
 
 ### Basic usage
 
@@ -2075,7 +2076,7 @@ var module = new SimpleModule().addSerializer(BigDecimal.class, new MoneySeriali
 var mapper = JsonMapper.builder().addModule(module).build();
 ```
 
-(In Jackson 3, `SerializerProvider` is renamed `SerializationContext`; check the migration guide.)
+(In Jackson 3, `SerializerProvider` is renamed `SerializationContext`, and `JsonSerializer` becomes `ValueSerializer`.)
 
 ### Testing JSON mapping
 
@@ -2131,7 +2132,7 @@ dependencies {
 }
 ```
 
-Use a Lombok release that explicitly supports your JDK (each new Java version needs a Lombok update; check the Lombok changelog for Java 25 support). The IDE also needs the Lombok plugin (bundled in IntelliJ IDEA).
+Use a Lombok release that explicitly supports your JDK (each new Java version needs a Lombok update; Java 25 support arrived in 1.18.40, and 1.18.42 and 1.18.44 fixed further JDK 25 issues). The IDE also needs the Lombok plugin (bundled in IntelliJ IDEA).
 
 ### The annotations you will meet
 
@@ -2546,7 +2547,7 @@ interface OrderMapper { OrderResponse toResponse(Order order); }
 
 ## 24. Official references
 
-- [JUnit User Guide](https://docs.junit.org/current/user-guide/)
+- [JUnit User Guide](https://docs.junit.org/current/overview.html)
 - [JUnit website and release notes](https://junit.org/)
 - [AssertJ documentation](https://assertj.github.io/doc/)
 - [Mockito documentation (Javadoc of the Mockito class)](https://javadoc.io/doc/org.mockito/mockito-core/latest/org/mockito/Mockito.html)
