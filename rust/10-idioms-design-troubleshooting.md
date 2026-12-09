@@ -5380,7 +5380,7 @@ Rust's standard library is deliberately small; most functionality lives in crate
 
 | Domain | Crates (version, December 2026) | In this series |
 |---|---|---|
-| Serialization | `serde` 1.0.229, `serde_json` 1.0.157, `toml` 1.2, `serde_yaml_ng` 0.10, `csv` 1.4, `bincode` 3.0, `postcard` 1.2, `rmp-serde` 1.3 | [08](08-web-and-services.md), [09](09-cli-and-systems-programming.md) |
+| Serialization | `serde` 1.0.230, `serde_json` 1.0.157, `toml` 1.2, `serde_yaml_ng` 0.10, `csv` 1.4, `bincode` 3.0, `postcard` 1.2, `rmp-serde` 1.3 | [08](08-web-and-services.md), [09](09-cli-and-systems-programming.md) |
 | Errors | `thiserror` 2.0 (libraries), `anyhow` 1.0 / `eyre` 0.6 (applications), `miette` 7.6 (diagnostics) | [03](03-std-collections-errors-io.md) |
 | Async runtime | `tokio` 1.54, `futures` 0.3, `smol` 2.0, `async-trait` 0.1 | [05](05-concurrency-and-async.md) |
 | HTTP server | `axum` 0.8, `actix-web` 4.22, `rocket` 0.5, `hyper` 1.13, `tower` 0.5, `tower-http` 0.7 | [08](08-web-and-services.md) |

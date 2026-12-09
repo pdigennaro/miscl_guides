@@ -6,7 +6,7 @@ The language itself is in guides [01](01-language-basics-and-ownership.md) and [
 
 > **Every example was run.** Each file starts with a `// file:` or `# file:` comment. The `console` blocks show the real commands and their real output, produced with Rust **1.100.1** (Cargo 1.100.1, edition 2024) on x86-64 Linux. A line `...` in an output stands for lines that were left out, and `<any>` marks a part that changes from run to run or from machine to machine (timings, hashes in file names, absolute paths). Cargo prints its progress lines (`Compiling`, `Finished`, `Running`) to stderr; the blocks show them where they matter and use `-q` elsewhere.
 
-Versions used (the latest stable releases in December 2026): crates `semver` 1.0.28, `serde` 1.0.229, `serde_json` 1.0.157, `itoa` 1.0.19, `tempfile` 3.27.0, `rstest` 0.29.1, `proptest` 1.12.0, `insta` 1.49.0, `mockall` 0.15.0, `criterion` 0.8.2; tools `cargo-nextest` 0.9.152, `cargo-llvm-cov` 0.9.4, `cargo-insta` 1.49.0, `cargo-deny` 0.22.3.
+Versions used (the latest stable releases in December 2026): crates `semver` 1.0.28, `serde` 1.0.230, `serde_json` 1.0.157, `itoa` 1.0.19, `tempfile` 3.27.0, `rstest` 0.29.1, `proptest` 1.12.0, `insta` 1.49.0, `mockall` 0.15.0, `criterion` 0.8.2; tools `cargo-nextest` 0.9.152, `cargo-llvm-cov` 0.9.4, `cargo-insta` 1.49.0, `cargo-deny` 0.22.3.
 
 ## Table of Contents
 
@@ -470,9 +470,9 @@ $ cargo add itoa@1.0.19 2>&1 | grep -v Blocking
     Updating crates.io index
      Locking 1 package to highest Rust 1.100.1 compatible version
       Adding itoa v1.0.19
-$ cargo add serde@1.0.229 --features derive 2>&1 | grep -v Blocking
+$ cargo add serde@1.0.230 --features derive 2>&1 | grep -v Blocking
     Updating crates.io index
-      Adding serde v1.0.229 to dependencies
+      Adding serde v1.0.230 to dependencies
              Features:
              + derive
              + serde_derive
@@ -484,9 +484,9 @@ $ cargo add serde@1.0.229 --features derive 2>&1 | grep -v Blocking
      Locking 7 packages to highest Rust 1.100.1 compatible versions
       Adding proc-macro2 v1.0.107
       Adding quote v1.0.47
-      Adding serde v1.0.229
-      Adding serde_core v1.0.229
-      Adding serde_derive v1.0.229
+      Adding serde v1.0.230
+      Adding serde_core v1.0.230
+      Adding serde_derive v1.0.230
       Adding syn v3.0.10
       Adding unicode-ident v1.0.27
 $ cargo add --dev tempfile@3.27.0 -q
@@ -496,7 +496,7 @@ $ sed -n '/\[dependencies\]/,$p' Cargo.toml
 itoa = "1.0.19"
 json = { version = "1.0.157", package = "serde_json" }
 semver = "1.0.28"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
@@ -524,7 +524,7 @@ crates.io: https://crates.io/crates/semver/1.0.28
 ```toml
 [dependencies]
 # crates.io (the default registry)
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 rand = { version = "0.10", default-features = false, features = ["std"] }
 
 # a local path (workspaces, monorepos). A version may be added for publishing:
@@ -670,14 +670,14 @@ The lint does not catch everything: here it reported `json` and `serde`, but not
 
 ```console
 $ cd semver-demo
-$ cargo add serde@1.0.229 --features derive -q
+$ cargo add serde@1.0.230 --features derive -q
 $ cargo add serde_json@1.0.157 -q
 $ cargo tree 2>&1 | grep -v Blocking
 semver-demo v0.1.0 (<any>/semver-demo)
 ├── semver v1.0.28
-├── serde v1.0.229
-│   ├── serde_core v1.0.229
-│   └── serde_derive v1.0.229 (proc-macro)
+├── serde v1.0.230
+│   ├── serde_core v1.0.230
+│   └── serde_derive v1.0.230 (proc-macro)
 │       ├── proc-macro2 v1.0.107
 │       │   └── unicode-ident v1.0.27
 │       ├── quote v1.0.47
@@ -689,10 +689,10 @@ semver-demo v0.1.0 (<any>/semver-demo)
 └── serde_json v1.0.157
     ├── itoa v1.0.19
     ├── memchr v2.8.4
-    ├── serde_core v1.0.229
+    ├── serde_core v1.0.230
     └── zmij v1.0.23
 $ cargo tree -e features -i serde_core
-serde_core v1.0.229
+serde_core v1.0.230
 └── serde_json v1.0.157
     ├── serde_json feature "default"
     │   └── semver-demo v0.1.0 (<any>/semver-demo)
@@ -700,7 +700,7 @@ serde_core v1.0.229
     └── serde_json feature "std"
         └── serde_json feature "default" (*)
 ├── serde_core feature "result"
-│   └── serde v1.0.229
+│   └── serde v1.0.230
 │       ├── serde feature "default"
 │       │   └── semver-demo v0.1.0 (<any>/semver-demo) (*)
 │       ├── serde feature "derive"
@@ -719,9 +719,9 @@ proc-macro2 v1.0.107 | MIT OR Apache-2.0
 quote v1.0.47 | MIT OR Apache-2.0
 semver v1.0.28 | MIT OR Apache-2.0
 semver-demo v0.1.0 |
-serde v1.0.229 | MIT OR Apache-2.0
-serde_core v1.0.229 | MIT OR Apache-2.0
-serde_derive v1.0.229 (proc-macro) | MIT OR Apache-2.0
+serde v1.0.230 | MIT OR Apache-2.0
+serde_core v1.0.230 | MIT OR Apache-2.0
+serde_derive v1.0.230 (proc-macro) | MIT OR Apache-2.0
 serde_json v1.0.157 | MIT OR Apache-2.0
 syn v3.0.10 | MIT OR Apache-2.0
 unicode-ident v1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0
@@ -779,7 +779,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/example/orders"
 
 [workspace.dependencies]             # versions decided in one place
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 orders-core = { path = "crates/orders-core", version = "0.3.0" }
 
@@ -967,7 +967,7 @@ serde = ["dep:serde", "chrono?/serde"]   # `?`: enable chrono's serde feature on
 full = ["json", "std"]             # a convenience bundle
 
 [dependencies]
-serde = { version = "1.0.229", optional = true }
+serde = { version = "1.0.230", optional = true }
 serde_json = { version = "1.0.157", optional = true }
 chrono = { version = "0.4.45", optional = true }   # no `dep:` mention: an implicit feature `chrono` exists
 ```
@@ -4064,6 +4064,8 @@ warning: aborting upload due to dry run
 Facts to know before you press Enter:
 
 - **Publishing is permanent.** A version can never be overwritten or deleted. `cargo yank --version 0.1.0` stops *new* lock files from selecting it; existing lock files keep working. (Crates.io can delete a crate only in narrow cases, e.g. within 72 hours of publishing and without dependents.)
+
+  A real example happened while this series was being finalized: on 8 December 2026 `serde` 1.0.229 was yanked when 1.0.230 came out. Projects with a normal requirement (`serde = "1.0.229"`, which means `^1.0.229`) simply resolved to 1.0.230 on their next update. A project that pinned it exactly (`serde = "=1.0.229"`) and had no lock file failed with `failed to select a version for the requirement serde = "=1.0.229"` / `version 1.0.229 is yanked`. That is one more reason to use exact `=` pins only when you really must.
 - Names are first come, first served; all code on crates.io is public.
 - docs.rs builds and hosts documentation for every published version automatically ([section 26](#26-documentation-with-rustdoc)).
 - In a workspace, `cargo publish --workspace` (Cargo 1.90+) publishes all members in dependency order. Path dependencies must also carry a `version`.
@@ -4154,12 +4156,12 @@ error[rejected]: failed to satisfy license requirements
    ├ unicode-ident v1.0.27
      ├── proc-macro2 v1.0.107
      │   ├── quote v1.0.47
-     │   │   ├── serde_derive v1.0.229
-     │   │   │   └── serde v1.0.229
+     │   │   ├── serde_derive v1.0.230
+     │   │   │   └── serde v1.0.230
      │   │   │       └── semver-demo v0.1.0
      │   │   └── syn v3.0.10
-     │   │       └── serde_derive v1.0.229 (*)
-     │   ├── serde_derive v1.0.229 (*)
+     │   │       └── serde_derive v1.0.230 (*)
+     │   ├── serde_derive v1.0.230 (*)
      │   └── syn v3.0.10 (*)
      └── syn v3.0.10 (*)
 

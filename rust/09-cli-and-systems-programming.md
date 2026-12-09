@@ -6,7 +6,7 @@ Related guides: files, paths and `std::process` basics are in [guide 03](03-std-
 
 > **Every example was run.** Each file starts with a `// file:` or `# file:` comment. The `console` blocks show the real commands and their real output, produced with **Rust 1.100.1** (edition 2024) on Linux x86-64. Output is not a terminal in these runs (it is captured), and `NO_COLOR=1` and `TERM=dumb` are set, so programs that adapt to the terminal print plain text; the guide points out where that matters. A line `...` stands for lines that were left out, and `<any>` marks text that changes from run to run (times, process ids, temporary paths). Servers are started in the background with `&` and stopped at the end of their block.
 
-Versions used (December 2026): clap 4.6.10, clap_complete 4.6.12, anyhow 1.0.105, thiserror 2.0.21, serde 1.0.229, serde_json 1.0.157, toml 1.2.3, serde-saphyr 3.0.0, csv 1.4.0, postcard 1.2.0, bincode 2.0.1, directories 6.0.0, owo-colors 4.4.2, indicatif 0.18.6, walkdir 3.0.0, ignore 0.4.35, globset 0.4.22, tempfile 3.27.0, memmap2 0.9.12, regex 1.13.2, ctrlc 3.5.4, signal-hook 0.4.6, ratatui 0.30.2, crossterm 0.29.0, tokio 1.54.1, env_logger 0.11.12, log 0.4.35, tracing 0.1.44, tracing-subscriber 0.3.23.
+Versions used (December 2026): clap 4.6.10, clap_complete 4.6.12, anyhow 1.0.105, thiserror 2.0.21, serde 1.0.230, serde_json 1.0.157, toml 1.2.3, serde-saphyr 3.0.0, csv 1.4.0, postcard 1.2.0, bincode 2.0.1, directories 6.0.0, owo-colors 4.4.2, indicatif 0.18.6, walkdir 3.0.0, ignore 0.4.35, globset 0.4.22, tempfile 3.27.0, memmap2 0.9.12, regex 1.13.2, ctrlc 3.5.4, signal-hook 0.4.6, ratatui 0.30.2, crossterm 0.29.0, tokio 1.54.1, env_logger 0.11.12, log 0.4.35, tracing 0.1.44, tracing-subscriber 0.3.23.
 
 ## Table of Contents
 
@@ -892,7 +892,7 @@ edition = "2024"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 directories = "6.0.0"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 ```
 
@@ -3451,7 +3451,7 @@ anyhow = "1.0.105"
 bincode = { version = "2.0.1", features = ["serde"] }
 csv = "1.4.0"
 postcard = { version = "1.2.0", features = ["use-std"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.0.0"
 serde_json = "1.0.157"
 toml = "1.2.3"

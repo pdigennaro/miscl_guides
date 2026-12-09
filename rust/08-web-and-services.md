@@ -6,7 +6,7 @@ The guide assumes you know the language ([guide 01](01-language-basics-and-owner
 
 > **Every example was run.** Each source file starts with a `// file:` or `# file:` comment, and the `console` blocks show the real commands and their real output, produced with Rust 1.100.1 (the current patch release of the 1.100 baseline) on Linux x86-64 and Docker 29. Servers are started in the background (`cargo run -q --bin x &`); the `curl` commands that follow are retried until the server answers, and the server is stopped at the end of the block. A line `...` in an output stands for lines that were left out, and `<any>` marks a part that changes from run to run (timestamps, ids, timings, random ports). PostgreSQL runs in a Docker container that the guide starts and removes.
 
-**Versions (December 2026)**, pinned in every `Cargo.toml`: tokio 1.54, serde 1.0.229, serde_json 1.0.157, serde_with 3.25, axum 0.8.9, axum-extra 0.12, tower 0.5.3, tower-http 0.7.1, reqwest 0.13.5, reqwest-middleware 0.5 with reqwest-retry 0.9, tracing 0.1.44, tracing-subscriber 0.3.23, config 0.15, figment 0.10.19, sqlx 0.9.1 (and `sqlx-cli` 0.9.1), jsonwebtoken 12.0, argon2 0.6, tonic and tonic-prost 0.14.9, prost 0.14, tokio-tungstenite 0.30, governor 0.10, testcontainers 0.28, PostgreSQL 19.0 (Docker image `postgres:19.0-alpine`), cargo-chef 0.1.78.
+**Versions (December 2026)**, pinned in every `Cargo.toml`: tokio 1.54, serde 1.0.230, serde_json 1.0.157, serde_with 3.25, axum 0.8.9, axum-extra 0.12, tower 0.5.3, tower-http 0.7.1, reqwest 0.13.5, reqwest-middleware 0.5 with reqwest-retry 0.9, tracing 0.1.44, tracing-subscriber 0.3.23, config 0.15, figment 0.10.19, sqlx 0.9.1 (and `sqlx-cli` 0.9.1), jsonwebtoken 12.0, argon2 0.6, tonic and tonic-prost 0.14.9, prost 0.14, tokio-tungstenite 0.30, governor 0.10, testcontainers 0.28, PostgreSQL 19.0 (Docker image `postgres:19.0-alpine`), cargo-chef 0.1.78.
 
 ## Table of Contents
 
@@ -132,7 +132,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 serde_with = "3.25.0"
 ```
@@ -964,7 +964,7 @@ reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
 reqwest-middleware = "0.5.2"
 reqwest-retry = "0.9.1"
 tokio = { version = "1.54.1", features = ["full"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 futures = "0.3.34"
 thiserror = "2.0.21"
@@ -1420,7 +1420,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = "0.7.20"
 tower = { version = "0.5.3", features = ["util", "limit", "timeout", "buffer"] }
 tower-http = { version = "0.7.1", features = ["trace", "cors", "compression-gzip", "timeout", "request-id", "limit", "catch-panic", "set-header", "util"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 thiserror = "2.0.21"
 anyhow = "1.0.105"
@@ -2828,7 +2828,7 @@ edition = "2024"
 [dependencies]
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["full"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
 [dev-dependencies]
@@ -3284,7 +3284,7 @@ edition = "2024"
 [dependencies]
 config = { version = "0.15.27", default-features = false, features = ["toml"] }
 figment = { version = "0.10.19", features = ["toml", "env"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 humantime-serde = "1.1.1"
 dotenvy = "0.15.7"
 ```
@@ -4221,7 +4221,7 @@ jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
 axum = "0.8.9"
 axum-extra = { version = "0.12.6", features = ["typed-header"] }
 tokio = { version = "1.54.1", features = ["full"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 ```
 
@@ -4587,7 +4587,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-tungstenite = "0.30.0"
 futures = "0.3.34"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 ```
 
@@ -5115,7 +5115,7 @@ edition = "2024"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = "0.7.20"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "json"] }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 anyhow = "1.0.105"
 dotenvy = "0.15.7"
@@ -5633,7 +5633,7 @@ edition = "2024"
 anyhow = "1.0.105"
 axum = { version = "0.8.9", features = ["macros"] }
 config = { version = "0.15.27", default-features = false }
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "macros", "migrate", "time", "json"] }
 thiserror = "2.0.21"
