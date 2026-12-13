@@ -4,7 +4,7 @@ A practical, end-to-end guide to Caddy 2: installing it, writing Caddyfiles, run
 
 > **Version note.** This guide targets Caddy 2.x and was written in November 2026 against **Caddy 2.11.9**. Caddy v1 is long dead and its config syntax is incompatible, so ignore any tutorial that uses `caddy -conf` or directives like `proxy` and `tls off`. Run `caddy version` to see what you have, and read the [release notes](https://github.com/caddyserver/caddy/releases) before upgrading: several 2.11 patch releases carry security fixes and hardening-related breaking changes (summarized in [section 16](#16-upgrading)).
 
-> **How the examples were checked.** The new hybrid routing and staging examples were reviewed against the documentation only. The original guide reports that each supported standalone example was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
+> **How the examples were checked.** The new static site, hybrid routing and staging examples were reviewed against the documentation only. The original guide reports that each supported standalone example was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
 
 ---
 
@@ -391,7 +391,7 @@ When you need explicit control:
 
 ### Request matchers
 
-Matchers decide which requests a directive applies to. A matcher is the first argument after the directive name.
+Matchers decide which requests a directive applies to. When present, the matcher comes immediately after the directive name. The wildcard `*` matches every request in the current block. In `root * /var/www/example`, the asterisk applies to requests, not filenames. See the [static site recipe](#static-site) for an example with two roots.
 
 ```caddyfile
 @posts method POST
@@ -548,7 +548,35 @@ example.com {
 }
 ```
 
+The [`root` directive](https://caddyserver.com/docs/caddyfile/directives/root) sets the directory Caddy uses for file lookups. The `*` selects every request to `example.com`, and `/var/www/example` is the directory on disk. The `file_server` directive serves the files. The `encode` directive enables Zstandard and gzip compression for eligible responses.
+
+**Caddy 2.8.0 and later** also accept `root /var/www/example`. Earlier versions needed the explicit `*` because the parser could interpret a leading slash as a path matcher. Both forms work on current versions.
+
+Assuming the files exist and Caddy can read them, these requests resolve as follows.
+
+| Request path | File on disk |
+|---|---|
+| `/` | `/var/www/example/index.html` |
+| `/about.html` | `/var/www/example/about.html` |
+| `/css/style.css` | `/var/www/example/css/style.css` |
+| `/images/logo.png` | `/var/www/example/images/logo.png` |
+
 Add `file_server browse` for directory listings. Use `file_server { hide .git .env }` to hide files.
+
+#### Serve images from a separate disk
+
+Use a [path matcher](#request-matchers) to select a different root for images. The wildcard supplies the fallback for all other requests.
+
+```caddyfile
+example.com {
+	root /images/* /mnt/storage
+	root * /var/www/example
+	encode zstd gzip
+	file_server
+}
+```
+
+The matcher **keeps the URL prefix**. Caddy looks for `/images/logo.png` at `/mnt/storage/images/logo.png`. A request for `/css/style.css` still uses `/var/www/example/css/style.css`. Only one root applies per request. A missing image returns a 404 even if a copy exists under the default root.
 
 ### Single-page application
 
@@ -2979,7 +3007,7 @@ www.example.com {
 
 | I want to… | Use |
 |---|---|
-| Serve files | `root * /path` + `file_server` |
+| Serve files | `root /path` + `file_server` (2.8+). Use `root * /path` for compatibility with earlier versions. |
 | Proxy to an app | `reverse_proxy host:port` |
 | Route by path | `handle /path/* { }` |
 | Route by path and strip it | `handle_path /path/* { }` |
