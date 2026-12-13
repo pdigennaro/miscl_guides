@@ -4,7 +4,7 @@ A practical, end-to-end guide to Caddy 2: installing it, writing Caddyfiles, run
 
 > **Version note.** This guide targets Caddy 2.x and was written in November 2026 against **Caddy 2.11.9**. Caddy v1 is long dead and its config syntax is incompatible, so ignore any tutorial that uses `caddy -conf` or directives like `proxy` and `tls off`. Run `caddy version` to see what you have, and read the [release notes](https://github.com/caddyserver/caddy/releases) before upgrading: several 2.11 patch releases carry security fixes and hardening-related breaking changes (summarized in [section 16](#16-upgrading)).
 
-> **How the examples were checked.** Every Caddyfile and JSON example here was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
+> **How the examples were checked.** The new hybrid routing and staging examples were reviewed against the documentation only. The original guide reports that each supported standalone example was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
 
 ---
 
@@ -13,10 +13,10 @@ A practical, end-to-end guide to Caddy 2: installing it, writing Caddyfiles, run
 1. [What Caddy is and when to use it](#1-what-caddy-is-and-when-to-use-it)
 2. [Installation](#2-installation)
 3. [Five-minute quick start](#3-five-minute-quick-start)
-4. [Core concepts](#4-core-concepts)
+4. [Core concepts](#4-core-concepts) — [Forward and reverse proxies](#forward-and-reverse-proxies)
 5. [The Caddyfile in depth](#5-the-caddyfile-in-depth)
-6. [Recipes](#6-recipes)
-7. [HTTPS and TLS](#7-https-and-tls)
+6. [Recipes](#6-recipes) — [Subfolders and subdomains](#subfolders-and-subdomains)
+7. [HTTPS and TLS](#7-https-and-tls) — [Test with Let’s Encrypt](#testing-without-burning-rate-limits)
 8. [Running Caddy in Docker](#8-running-caddy-in-docker)
 9. [Running Caddy under systemd](#9-running-caddy-under-systemd)
 10. [The admin API and JSON config](#10-the-admin-api-and-json-config)
@@ -213,6 +213,32 @@ That is the whole config. Caddy gets a certificate from a public CA, redirects H
 ---
 
 ## 4. Core concepts
+
+### Forward and reverse proxies
+
+Imagine opening `https://example.com/api/users` from your office. **Both kinds of proxy can handle that same request.** The difference is who chose the intermediary and what decision it makes.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant F as Office forward proxy
+    participant C as Caddy at example.com
+    participant A as API
+    B->>F: CONNECT example.com on port 443
+    F->>C: Open TCP connection
+    F-->>B: Tunnel ready
+    B->>C: HTTPS through tunnel, GET /api/users
+    C->>A: GET /api/users
+    A-->>C: JSON response
+    C-->>B: HTTPS response through tunnel
+```
+
+- **Forward proxy.** Your office configures the browser to send outbound connections through a gateway. You choose the destination. The gateway can allow or deny the connection. In an ordinary HTTPS tunnel it sees the destination host and port, while the URL path stays encrypted.
+- **Reverse proxy.** The site operator points the domain at Caddy. Caddy terminates HTTPS, reads the host and path, and selects a backend. The browser only needs the public URL.
+
+Try the same URL from home without the office proxy. The forward proxy drops out of the picture. Caddy still routes the request to the API. “Reverse” describes which side the proxy serves. Requests and responses travel both ways in either case.
+
+On a VPS, this lets several apps share one public IP and HTTPS port. Caddy can manage certificates, compression, logs and load balancing centrally. Bind host-based backends to loopback or use a private [Docker network](#8-running-caddy-in-docker) without publishing backend ports. Adding a proxy alone leaves any previously exposed ports accessible.
 
 ### Two config formats, one truth
 
@@ -565,19 +591,63 @@ Caddy passes the original `Host` header through and sets `X-Forwarded-For`, `X-F
 
 ### Proxy a sub-path and strip the prefix
 
+Choose the directive by asking what URL works when you call the backend directly. Both rows use the same public request, `GET /api/users?page=2`.
+
+| Caddy matcher | Backend receives | When to use it |
+|---|---|---|
+| `handle /api/*` | `/api/users?page=2` | The app already defines an `/api` route prefix |
+| `handle_path /api/*` | `/users?page=2` | The app defines `/users` at its root |
+
+For example, an ASP.NET Core `UsersController` with `[Route("api/[controller]")]` and a parameterless `[HttpGet]` expects the first form. Stripping the prefix would typically return 404.
+
+### Subfolders and subdomains
+
+A URL subfolder is a routing rule. You do not need a matching directory on disk. This hybrid example serves the website, API and dashboard on one hostname and gives analytics its own hostname.
+
 ```caddyfile
 example.com {
-	handle_path /grafana/* {
-		reverse_proxy localhost:3001
-	}
+    encode zstd gzip
 
-	handle {
-		reverse_proxy localhost:3000
-	}
+    redir /api /api/ 308
+    redir /grafana /grafana/ 308
+
+    handle /api/* {
+        reverse_proxy 127.0.0.1:5000
+    }
+
+    handle_path /grafana/* {
+        reverse_proxy 127.0.0.1:3001
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:3000
+    }
+}
+
+analytics.example.com {
+    reverse_proxy 127.0.0.1:8080
 }
 ```
 
-`handle_path /grafana/*` forwards `/grafana/dashboards` to the backend as `/dashboards`. A request for bare `/grafana` (no trailing slash) does not match and falls through to the second `handle`; add `redir /grafana /grafana/` if you want it to work. Apps that generate absolute links need to be told their base path; where they can't be, use a subdomain instead.
+| Public request | Destination |
+|---|---|
+| `example.com/about` | Website on port 3000 receives `/about` |
+| `example.com/api/users` | API on port 5000 receives `/api/users` |
+| `example.com/grafana` | Browser follows a 308 redirect to `/grafana/` |
+| `example.com/grafana/dashboards` | Dashboard on port 3001 receives `/dashboards` |
+| `analytics.example.com/reports` | Analytics on port 8080 receives `/reports` |
+
+The redirects cover the bare paths that the trailing `/*` matchers miss. A 308 preserves the request method and body. The unmatched [handle](https://caddyserver.com/docs/caddyfile/directives/handle) block is the website fallback.
+
+**Check the links the app generates.** [handle_path](https://caddyserver.com/docs/caddyfile/directives/handle_path) changes the incoming path. If the dashboard returns `<script src="/js/app.js">`, the browser requests `/js/app.js` from the website. Configure the dashboard’s public base URL as `https://example.com/grafana/` and verify that it accepts stripped paths internally. Check scripts, stylesheets and login redirects in the browser’s Network panel. If the app expects the prefix internally too, switch to `handle`.
+
+| Decision | Subfolder | Subdomain |
+|---|---|---|
+| DNS and TLS | Existing hostname and certificate cover every path | Hostname needs DNS and certificate coverage, possibly via wildcards |
+| Browser origin | Same scheme, host and port allow same-origin API calls | Separate origin. Browser scripts reading cross-origin responses generally need CORS permission |
+| Best fit | Your own frontend and API | Independent apps, especially those that assume they own `/` |
+
+For a single-host deployment, omit the analytics site block and put a compatible analytics app under another path. For apps with different trust levels, prefer separate origins. Authenticate private services wherever they are mounted.
 
 ### Load balancing with health checks
 
@@ -953,15 +1023,60 @@ tls {
 
 ### Testing without burning rate limits
 
-Use the Let's Encrypt staging endpoint while experimenting:
+[Let’s Encrypt staging](https://letsencrypt.org/docs/staging-environment/) exercises domain validation and issuance with separate, more generous rate limits. Its certificates are deliberately untrusted. Use a fresh test hostname so an existing certificate cannot mask the test.
+
+**1. Isolate the test.** Replace `test.example.com` throughout with a hostname you control. Check its A and any AAAA records and the [HTTPS prerequisites](#what-automatic-https-needs). Add this site alongside your existing sites. The fixed response lets you test HTTPS before deploying a backend.
 
 ```caddyfile
-{
-	acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+test.example.com {
+    tls {
+        ca https://acme-staging-v02.api.letsencrypt.org/directory
+    }
+    respond "Caddy staging test" 200
 }
 ```
 
-Remove it, then delete the staging certificates from the data dir (or just reload; Caddy will obtain production certificates for the new issuer).
+On a dedicated test server you can instead put `acme_ca https://acme-staging-v02.api.letsencrypt.org/directory` in the global options block at the top and omit the site's `tls` block. That setting affects other sites using the global ACME defaults too.
+
+**2. Validate and reload.** For the packaged systemd service, run the following commands. Validation checks configuration. Issuance happens after the reload.
+
+```bash
+sudo caddy validate --config /etc/caddy/Caddyfile &&
+    sudo systemctl reload caddy
+sudo journalctl -u caddy -n 50 -f
+```
+
+Look for the test hostname, staging endpoint and successful issuance. Press Ctrl+C to leave the log viewer. If validation by the CA fails, check DNS, cloud firewall rules and port forwarding before retrying.
+
+**3. Inspect the certificate served to clients.** Run this from outside the server network. If a CDN terminates TLS, target the origin IP in `-connect` and keep the hostname in `-servername`.
+
+```bash
+host=test.example.com
+openssl s_client -connect "$host:443" -servername "$host" </dev/null 2>/dev/null |
+    openssl x509 -noout -subject -issuer -dates
+curl -k "https://$host/"
+```
+
+Look for `(STAGING)` in the issuer and `Caddy staging test` in the response. The temporary `-k` bypasses certificate verification for this one probe. A successful response alone cannot establish trust.
+
+**4. Deploy and verify production.** Remove the test site when finished. Remove any global staging override. Use the real hostname with Caddy’s automatic HTTPS defaults, or explicitly select Let’s Encrypt production as shown here.
+
+```caddyfile
+app.example.com {
+    tls {
+        ca https://acme-v02.api.letsencrypt.org/directory
+    }
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Repeat validation and reload, then check the production hostname without bypassing trust checks.
+
+```bash
+curl -v https://app.example.com/ -o /dev/null
+```
+
+If reusing the test hostname, inspect the issuer again after reloading. A cached certificate can complicate the switch. Check the active configuration, issuance logs and any CDN before changing storage. Keep the shared certificate data directory intact.
 
 ---
 
