@@ -4,7 +4,7 @@ A practical, end-to-end guide to Caddy 2: installing it, writing Caddyfiles, run
 
 > **Version note.** This guide targets Caddy 2.x and was written in November 2026 against **Caddy 2.11.9**. Caddy v1 is long dead and its config syntax is incompatible, so ignore any tutorial that uses `caddy -conf` or directives like `proxy` and `tls off`. Run `caddy version` to see what you have, and read the [release notes](https://github.com/caddyserver/caddy/releases) before upgrading: several 2.11 patch releases carry security fixes and hardening-related breaking changes (summarized in [section 16](#16-upgrading)).
 
-> **How the examples were checked.** The new static site, hybrid routing and staging examples were reviewed against the documentation only. The original guide reports that each supported standalone example was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
+> **How the examples were checked.** The new static site, hybrid routing and staging examples were reviewed against the documentation only. The original guide reports that each supported standalone example was run through `caddy adapt` and `caddy validate` on the stock 2.11.9 binary, so their syntax is known to be accepted. Many were also run against a live server and checked with `curl`: path matchers, directive ordering, `handle_path`, forwarded headers, error pages, redirects, the SPA, CORS, basic-auth, IP-allowlist, maintenance-mode and body-limit recipes, log filtering, the admin API calls, metrics, and the items listed at the start of Part II. Not exercised live: PHP, forward auth, active health checks, and public-CA certificate issuance. A December 2026 pass re-ran every `caddyfile` block through `caddy validate` on 2.11.9; all passed except the three that need a plugin. Three kinds of example could **not** be validated at all and are marked where they appear: configs that need a plugin (DNS providers, rate limiting, layer 4, Redis storage), the Go module source in section 22, and anything that depends on a real public domain, a CDN, systemd or Docker.
 
 ---
 
@@ -125,13 +125,13 @@ winget install CaddyServer.Caddy
 ```bash
 docker run -d --name caddy \
   -p 80:80 -p 443:443 -p 443:443/udp \
-  -v $PWD/Caddyfile:/etc/caddy/Caddyfile \
+  -v "$PWD/conf":/etc/caddy:ro \
   -v caddy_data:/data \
   -v caddy_config:/config \
   caddy:2
 ```
 
-See [section 8](#8-running-caddy-in-docker) for a full Compose setup.
+Put your `Caddyfile` in `./conf` first. See [section 8](#8-running-caddy-in-docker) for a full Compose setup.
 
 ### Static binary
 
@@ -258,7 +258,7 @@ A running Caddy listens on `localhost:2019` for config changes. `caddy reload`, 
 
 Any site whose address is a hostname gets HTTPS automatically:
 
-- **Public domain names** get certificates from Let's Encrypt (with ZeroSSL as a fallback issuer) via ACME.
+- **Public domain names** get certificates from Let's Encrypt via ACME. If you set the global `email` option, ZeroSSL is added as a fallback issuer.
 - **`localhost`, IPs and internal names** get certificates from Caddy's own local CA.
 - **HTTP on port 80 redirects** to HTTPS.
 
@@ -307,7 +307,7 @@ www.example.com {
 Rules worth knowing:
 
 - Indent with tabs; `caddy fmt --overwrite` normalizes formatting.
-- An opening `{` must end its line; a closing `}` sits on its own line.
+- An opening `{` must end its line; a closing `}` sits on its own line. Where this guide's text and tables show something like `request_body { max_size 25MB }` on one line, that is shorthand: Caddy rejects it, so spread it over several lines in the file.
 - Comments start with `#`.
 - If the file contains exactly one site, the braces around the site block are optional.
 - Quote values containing spaces with `"double quotes"` or `` `backticks` ``.
@@ -495,7 +495,8 @@ The global options block configures the server as a whole.
 
 ```caddyfile
 {
-	# Contact for the ACME account (expiry and problem notices)
+	# Contact for the ACME account; also enables ZeroSSL as a fallback issuer.
+	# Let's Encrypt no longer emails expiry warnings, so monitor expiry yourself.
 	email admin@example.com
 
 	# Use the Let's Encrypt staging CA while testing
@@ -561,7 +562,13 @@ Assuming the files exist and Caddy can read them, these requests resolve as foll
 | `/css/style.css` | `/var/www/example/css/style.css` |
 | `/images/logo.png` | `/var/www/example/images/logo.png` |
 
-Add `file_server browse` for directory listings. Use `file_server { hide .git .env }` to hide files.
+Add `file_server browse` for directory listings. To hide files, use `hide`, which matches these names in any directory:
+
+```caddyfile
+file_server {
+	hide .git .env
+}
+```
 
 #### Serve images from a separate disk
 
@@ -634,26 +641,26 @@ A URL subfolder is a routing rule. You do not need a matching directory on disk.
 
 ```caddyfile
 example.com {
-    encode zstd gzip
+	encode zstd gzip
 
-    redir /api /api/ 308
-    redir /grafana /grafana/ 308
+	redir /api /api/ 308
+	redir /grafana /grafana/ 308
 
-    handle /api/* {
-        reverse_proxy 127.0.0.1:5000
-    }
+	handle /api/* {
+		reverse_proxy 127.0.0.1:5000
+	}
 
-    handle_path /grafana/* {
-        reverse_proxy 127.0.0.1:3001
-    }
+	handle_path /grafana/* {
+		reverse_proxy 127.0.0.1:3001
+	}
 
-    handle {
-        reverse_proxy 127.0.0.1:3000
-    }
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
 }
 
 analytics.example.com {
-    reverse_proxy 127.0.0.1:8080
+	reverse_proxy 127.0.0.1:8080
 }
 ```
 
@@ -1057,10 +1064,10 @@ tls {
 
 ```caddyfile
 test.example.com {
-    tls {
-        ca https://acme-staging-v02.api.letsencrypt.org/directory
-    }
-    respond "Caddy staging test" 200
+	tls {
+		ca https://acme-staging-v02.api.letsencrypt.org/directory
+	}
+	respond "Caddy staging test" 200
 }
 ```
 
@@ -1069,7 +1076,7 @@ On a dedicated test server you can instead put `acme_ca https://acme-staging-v02
 **2. Validate and reload.** For the packaged systemd service, run the following commands. Validation checks configuration. Issuance happens after the reload.
 
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile &&
+sudo -H -u caddy caddy validate --config /etc/caddy/Caddyfile &&
     sudo systemctl reload caddy
 sudo journalctl -u caddy -n 50 -f
 ```
@@ -1091,10 +1098,10 @@ Look for `(STAGING)` in the issuer and `Caddy staging test` in the response. The
 
 ```caddyfile
 app.example.com {
-    tls {
-        ca https://acme-v02.api.letsencrypt.org/directory
-    }
-    reverse_proxy 127.0.0.1:3000
+	tls {
+		ca https://acme-v02.api.letsencrypt.org/directory
+	}
+	reverse_proxy 127.0.0.1:3000
 }
 ```
 
@@ -1122,8 +1129,8 @@ services:
       - "443:443"
       - "443:443/udp"   # HTTP/3
     volumes:
-      - ./conf:/etc/caddy
-      - ./site:/srv
+      - ./conf:/etc/caddy:ro   # Caddy only reads these two
+      - ./site:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
     environment:
@@ -1149,7 +1156,7 @@ app.example.com {
 
 Points to get right:
 
-- **`/data` must be a persistent volume.** It holds certificates and keys.
+- **`/data` must be a persistent volume.** It holds certificates and keys. Never mount `/data` or `/config` with `:ro`; Caddy writes to both.
 - **Mount the config directory, not the single file.** Many editors save by replacing the file, which leaves a bind-mounted single file pointing at the stale inode.
 - **Refer to other containers by service name** (`app:8080`), never `localhost`. Inside the Caddy container, `localhost` is Caddy itself.
 - To reach a service on the Docker host, use `host.docker.internal` (add `extra_hosts: ["host.docker.internal:host-gateway"]` on Linux).
@@ -1210,8 +1217,12 @@ journalctl -u caddy --since "1 hour ago" --no-pager
 **Validate before reloading:**
 
 ```bash
-caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+sudo -H -u caddy caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
 ```
+
+Run it as the `caddy` user, not as root. `validate` opens the configured log files and creates missing ones with mode `600`; if root creates them, the service then fails with `permission denied` on its own log. If that has happened, run `sudo chown -R caddy:caddy /var/log/caddy`.
+
+`validate` also does not see variables set only in the systemd unit, so `{$NAME}` placeholders come out empty. A reload with a bad config is safe either way: Caddy rejects it and keeps the old one.
 
 ### Environment variables and overrides
 
@@ -1243,7 +1254,7 @@ sudo chown -R caddy:caddy /var/www/example
 sudo chmod -R o+rX /var/www/example
 ```
 
-Serving from inside `/home/<user>` often fails because home directories are `700` and the stock unit uses sandboxing options such as `ProtectHome`. Put sites under `/var/www` or `/srv`.
+Serving from inside `/home/<user>` often fails because home directories are often `700` or `750`, so the `caddy` user cannot enter them. (The stock unit does not set `ProtectHome`, but your distribution or a drop-in might.) Put sites under `/var/www` or `/srv`.
 
 ### Replacing the packaged binary with a custom build
 
@@ -1507,9 +1518,11 @@ api.example.com {
 7. **Hide what shouldn't be served.**
 
    ```caddyfile
-   @forbidden path /.git/* /.env* *.bak *.sql
+   @forbidden path */.git/* */.env* *.bak *.sql
    respond @forbidden 404
    ```
+
+   The leading `*` matters: `/.git/*` protects only the top level and still serves `/sub/.git/config`.
 
 8. **Limit request sizes and timeouts** with `request_body` and the `servers { timeouts { ... } }` global option.
 9. **Keep secrets out of the Caddyfile.** Use `{env.NAME}` with a root-only environment file.
@@ -1579,7 +1592,7 @@ Add `debug` to the global options for more detail.
 | Browser warns about the certificate on `localhost` | Local CA not trusted | Run `caddy trust`, restart the browser |
 | Backend sees the wrong client IP | `trusted_proxies` not set behind a CDN/LB | Configure `trusted_proxies`; read `X-Forwarded-For` in the app |
 | `431 Request Header Fields Too Large` after upgrading | Since 2.11.6 request headers are capped at 16 KiB by default (previously about 1 MB) | Shrink cookies/headers, or raise the cap with `servers { max_header_size 64KB }` in the global options |
-| Slow uploads or long-lived requests cut off after about a minute | Since 2.11.6 there are default 1-minute idle read/write timeouts | Raise `read_body_idle` / `write_idle` under `servers { timeouts { ... } }`, or use the per-route `timeouts` directive ([section 23](#23-operating-at-scale)) |
+| Stalled uploads or downloads cut off after about a minute | Since 2.11.6 there are default 1-minute idle read/write timeouts. They hit transfers that make no progress, not slow ones. 2.11.6 itself also cut off some healthy streams (fixed in 2.11.7 and 2.11.8) | Upgrade first; then raise `read_body_idle` / `write_idle` under `servers { timeouts { ... } }`, or use the per-route `timeouts` directive ([section 23](#23-operating-at-scale)) |
 | A custom request header with a dot in its name never reaches the backend | Since 2.11.6 header names containing `.` are dropped | List the ones you need in `servers { expected_dot_headers ... }` |
 | WebSocket drops through a CDN | CDN idle timeout or WebSockets disabled at the CDN | Enable WebSockets there; add app-level pings |
 | App behind a sub-path loads without CSS/JS | App emits absolute URLs for `/` | Configure the app's base URL, or give it a subdomain |
@@ -1627,10 +1640,11 @@ Tips:
 
 ### Behaviour changes in the 2.11 patch series
 
-Patch releases normally only fix bugs, but 2.11.6 and 2.11.8 tightened defaults for security. If you are coming from 2.11.4 or earlier, check these against your setup (the release notes have the full lists):
+Patch releases normally only fix bugs, but several in the 2.11 series tightened defaults for security. If you are coming from 2.11.5 or earlier, check these against your setup (the release notes have the full lists):
 
 | Change | Since | What to do if it bites |
 |---|---|---|
+| Request headers with `_` in the name are dropped | 2.11.4 | `servers { expected_underscore_headers <names> }` (needs 2.11.6 or later) |
 | Request headers capped at 16 KiB; larger requests get `431` | 2.11.6 | `servers { max_header_size <size> }` |
 | Default 1-minute idle read/write timeouts | 2.11.6 | `read_body_idle` / `write_idle` in `servers { timeouts }`, or per-route `timeouts` |
 | Request headers with `.` in the name are dropped | 2.11.6 | `servers { expected_dot_headers <names> }` |
@@ -1643,6 +1657,11 @@ Patch releases normally only fix bugs, but 2.11.6 and 2.11.8 tightened defaults 
 | `encode` ignores a request-side `Cache-Control: no-transform` | 2.11.8 | `@t not header Cache-Control *no-transform*` + `encode @t` |
 | More than one `expression` line in a single matcher is an error | 2.11.8 | Combine them with `&&` |
 | `handle_errors <codes>` blocks and matcher-scoped `vars` evaluate in Caddyfile order | 2.11.8 | Put the most specific block first |
+| Two site blocks that set different `client_auth` for the same hostname are an error | 2.11.9 | Use the same `client_auth` in both |
+| FastCGI `env` values win over request headers of the same name | 2.11.9 | Nothing; this closes a spoofing hole |
+| FastCGI requests with an ambiguous script path get `400` | 2.11.9 | Nothing for normal URLs |
+
+If you serve PHP, skip 2.11.8: it broke directory URLs such as `/wp-admin/`, fixed in 2.11.9.
 
 ### Migrating from nginx (rough mapping)
 
@@ -2190,7 +2209,7 @@ example.com {
 }
 ```
 
-- Issuers are tried in order; if the first fails, Caddy moves to the next. That is how the default setup survives a CA outage.
+- Issuers are tried in order; if the first fails, Caddy moves to the next. The default setup does the same with Let's Encrypt and then ZeroSSL, but only if the global `email` option is set.
 - `profile` selects an ACME profile where the CA offers them. Profile names are CA-specific (`shortlived` is one of Let's Encrypt's), so check what your CA advertises.
 - `key_type` accepts `ed25519`, `p256` (default), `p384`, `rsa2048`, `rsa4096`. Stay on `p256` unless a client forces otherwise.
 
@@ -2796,6 +2815,16 @@ example.com {
 
 - On a stop signal, Caddy waits `shutdown_delay` **while still serving normally**. During that window `{http.shutting_down}` is true, so the health check above starts returning `503` and the load balancer takes the node out of rotation before any connection is refused.
 - Then listeners close and in-flight requests get up to `grace_period` to finish.
+
+**Give the supervisor enough time.** The stock systemd unit has `TimeoutStopSec=5s` and Docker waits 10 seconds, after which Caddy is killed. Both are shorter than the 15 seconds this config can take, so raise them:
+
+```ini
+# sudo systemctl edit caddy
+[Service]
+TimeoutStopSec=20s
+```
+
+In Compose, set `stop_grace_period: 20s` on the service.
 
 Set `shutdown_delay` a little longer than the load balancer's health-check interval times its failure threshold. In testing, the health endpoint flipped to `503` during the delay while regular requests were still answered.
 
