@@ -340,7 +340,7 @@ An image is an ordered stack of read-only layers plus a small config file. Layer
 [registry/][namespace/]repository[:tag][@digest]
 
 nginx                              -> docker.io/library/nginx:latest
-bitnami/redis:7.4                  -> docker.io/bitnami/redis:7.4
+grafana/grafana:12.0               -> docker.io/grafana/grafana:12.0
 ghcr.io/acme/api:1.4.2             -> GitHub Container Registry
 registry.example.com:5000/team/app:dev
 nginx@sha256:0a1b...               -> exact content, never changes
@@ -719,6 +719,12 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
+# An extra stage for tests; built only when asked for
+FROM build AS test
+COPY . .
+RUN pip install pytest && pytest -q
+
+# Keep the runtime stage last: a build without --target builds the last stage
 FROM python:3.13-slim AS runtime
 ENV PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
 WORKDIR /app
@@ -726,11 +732,6 @@ COPY --from=build /opt/venv /opt/venv
 COPY . .
 USER 10001
 CMD ["gunicorn", "--bind", "0.0.0.0:8000", "app:app"]
-
-# An extra stage for tests; built only when asked for
-FROM build AS test
-COPY . .
-RUN pip install pytest && pytest -q
 ```
 
 ```bash
@@ -888,6 +889,8 @@ docker run -d --name db -e POSTGRES_PASSWORD=secret \
   -v pgdata:/var/lib/postgresql/data postgres:17
 ```
 
+> **PostgreSQL 18 and later:** the official image moved its data directory. Mount the volume at `/var/lib/postgresql`, not `/var/lib/postgresql/data`. The examples in this guide use version 17, where the old path is correct.
+
 A named volume is created on first use. If the volume is empty and the image has files at the mount path, Docker copies them into the volume once.
 
 ### Bind mounts
@@ -898,7 +901,7 @@ docker run -d --name site -p 8080:80 \
   -v "$PWD/public":/usr/share/nginx/html:ro \
   nginx:1.27
 
-# Mount a single config file, read-only
+# Mount a single config file (:ro = the container cannot modify it, see below)
 docker run -d -p 8080:80 \
   -v "$PWD/nginx.conf":/etc/nginx/nginx.conf:ro \
   nginx:1.27
@@ -926,6 +929,81 @@ The second `-v /app/node_modules` is an anonymous volume. It shadows the host's 
 ```
 
 With `-v`, a missing host path is silently created as an empty directory owned by root. With `--mount type=bind`, it is an error. That makes `--mount` the safer choice in scripts.
+
+### Read-only mounts: `:ro`
+
+Mounts are read-write by default: a process in the container can change or delete the files in your volume or host directory. Adding `ro` as the third field of `-v` makes that one mount read-only **from inside the container**.
+
+```text
+-v  "$PWD/public" : /usr/share/nginx/html : ro
+    source          target in container     options (comma-separated)
+```
+
+```bash
+mkdir -p demo && echo hello > demo/file.txt
+
+docker run --rm -v "$PWD/demo":/data:ro alpine cat /data/file.txt
+# hello
+
+docker run --rm -v "$PWD/demo":/data:ro alpine touch /data/new.txt
+# touch: /data/new.txt: Read-only file system
+
+# The host can still write, and the container sees the change
+docker run -d --name reader -v "$PWD/demo":/data:ro alpine sleep 300
+echo changed > demo/file.txt
+docker exec reader cat /data/file.txt      # changed
+docker inspect -f '{{range .Mounts}}{{.Destination}} rw={{.RW}}{{println}}{{end}}' reader
+# /data rw=false
+docker rm -f reader
+```
+
+Every way to write it:
+
+| Where | Syntax |
+| --- | --- |
+| `-v`, bind mount | `-v "$PWD/conf":/etc/app:ro` |
+| `-v`, named volume | `-v pgdata:/data:ro` |
+| `-v`, with another option | `-v "$PWD/conf":/etc/app:ro,Z` |
+| `--mount` | `--mount type=bind,source="$PWD/conf",target=/etc/app,readonly` (`ro` also works) |
+| Compose, short syntax | `- ./conf:/etc/app:ro` |
+| Compose, long syntax | `read_only: true` on the volume entry |
+
+```yaml
+services:
+  web:
+    image: nginx:1.27
+    volumes:
+      - ./public:/usr/share/nginx/html:ro
+      - type: bind                      # long syntax, same effect
+        source: ./nginx.conf
+        target: /etc/nginx/nginx.conf
+        read_only: true
+```
+
+The opposite, `:rw`, is the default and rarely written out.
+
+**When to use it.** Use `:ro` for everything the container only needs to read: config files, certificates, static sites, init scripts, a volume you are backing up. A bug or a compromised process then cannot alter those files. Leave it off for database directories, uploads, caches, and source code when a tool writes build output into it.
+
+**What it does not do:**
+
+- **It does not freeze the files.** The host, and any other container that mounts the same source read-write, can still change them.
+- **It does not hide the files.** The container can still read everything in the mount, secrets included.
+- **It does not cover the rest of the container.** `:ro` applies to one mount. The separate `--read-only` flag (Compose: a service-level `read_only: true`) makes the container's root filesystem read-only, but volumes and bind mounts stay writable unless they also have `:ro`. Use both for hardening (section 11).
+- **It does not make the Docker socket safe.** With `-v /var/run/docker.sock:/var/run/docker.sock:ro` a container can still send any command to the Docker API. `:ro` protects the socket file, not what is sent through it.
+
+**Common surprises:**
+
+- **`Read-only file system` is not a permission problem.** `chown`, `chmod` and running as root do not help. Remove `:ro`, or point the app's writes at another path.
+- **Some entrypoints modify their config at startup**, for example with `chown` or `sed -i`, and fail or warn on a `:ro` mount. Check `docker logs`.
+- **To allow writes in one subdirectory**, put a second mount on top. The subdirectory must already exist in the source, because Docker cannot create the mount point inside a read-only mount:
+
+  ```bash
+  mkdir -p app/tmp
+  docker run --rm -v "$PWD/app":/app:ro --tmpfs /app/tmp alpine touch /app/tmp/ok
+  ```
+
+- **An edited single-file mount can look stale**, with or without `:ro`. Many editors save by replacing the file, while the container keeps the original one. Restart the container, or mount the parent directory instead.
+- **Other filesystems mounted below the source** become read-only too only on Linux kernel 5.12 or later; on older kernels they stay writable. With `--mount`, add `readonly,bind-propagation=rprivate,bind-recursive=readonly` to get an error instead of a silent fallback.
 
 ### tmpfs
 
@@ -1082,7 +1160,7 @@ docker run --rm --add-host=host.docker.internal:host-gateway alpine ping -c 1 ho
 ### Other useful flags
 
 ```bash
-docker run --network host nginx:1.27            # share the host network (Linux)
+docker run --network host nginx:1.27            # share the host network (Linux; opt-in on Docker Desktop 4.34+)
 docker run --network none alpine ip addr        # loopback only
 docker run --network container:web nicolaka/netshoot   # share another container's network
 docker run --dns 1.1.1.1 --dns-search example.com alpine nslookup api
@@ -1256,7 +1334,7 @@ services:
       - .env.api
     volumes:
       - uploads:/app/uploads              # named volume
-      - ./config:/app/config:ro           # bind mount
+      - ./config:/app/config:ro           # bind mount, read-only for the container
       - type: tmpfs
         target: /tmp
     networks:
@@ -1273,7 +1351,7 @@ services:
       start_period: 10s
     stop_grace_period: 30s
     init: true                            # run a tiny init as PID 1
-    read_only: true
+    read_only: true                       # root filesystem only; mounts use :ro
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -1343,8 +1421,10 @@ Healthcheck recipes for common services:
 ```yaml
 # PostgreSQL
 test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
-# MySQL / MariaDB
+# MySQL
 test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+# MariaDB (script included in the official image)
+test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
 # Redis
 test: ["CMD", "redis-cli", "ping"]
 # HTTP service with curl in the image
@@ -2121,7 +2201,6 @@ docker run -d --name api \
   --read-only \
   --tmpfs /tmp:rw,noexec,nosuid,size=64m \
   --cap-drop ALL \
-  --cap-add NET_BIND_SERVICE \
   --security-opt no-new-privileges \
   --pids-limit 200 \
   --memory 512m --cpus 1 \
@@ -2132,9 +2211,9 @@ docker run -d --name api \
 | Flag | Effect |
 | --- | --- |
 | `--user` | Process does not run as root |
-| `--read-only` | Root filesystem is read-only; an attacker cannot drop files |
+| `--read-only` | Root filesystem is read-only; an attacker cannot drop files there. Mounts need their own [`:ro`](#read-only-mounts-ro) |
 | `--tmpfs /tmp` | The app still gets a writable scratch area, in memory |
-| `--cap-drop ALL` | Removes every Linux capability; add back only what is needed |
+| `--cap-drop ALL` | Removes every Linux capability; add back only what is needed with `--cap-add` |
 | `--security-opt no-new-privileges` | Blocks privilege escalation through setuid binaries |
 | `--pids-limit` | Stops fork bombs |
 | `--memory`, `--cpus` | One container cannot starve the host |
@@ -2150,7 +2229,6 @@ services:
     tmpfs:
       - /tmp:size=64m
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
     security_opt:
       - no-new-privileges:true
     pids_limit: 200
@@ -2164,8 +2242,8 @@ services:
 | Avoid | Why | Instead |
 | --- | --- | --- |
 | `--privileged` | Gives the container almost full control of the host | Add the one capability or device you need |
-| Mounting `/var/run/docker.sock` | Whoever controls the socket controls the host | A socket proxy with a restricted API, or rootless Docker |
-| `-v /:/host` | Exposes the entire host filesystem | Mount the specific directory, read-only |
+| Mounting `/var/run/docker.sock` | Whoever controls the socket controls the host, even with `:ro` | A socket proxy with a restricted API, or rootless Docker |
+| `-v /:/host` | Exposes the entire host filesystem | Mount only the directory you need, with [`:ro`](#read-only-mounts-ro) if it is only read |
 | `--network host` for convenience | Removes network isolation | Publish only the ports you need |
 | Secrets in `ENV`, `ARG` or `COPY` | Readable by anyone who can pull the image | Build secrets and runtime secrets (below) |
 | `latest` and unpinned bases | You do not know what you are running | Pinned versions or digests |
@@ -2399,15 +2477,17 @@ That goes in `/etc/docker/daemon.json`; restart Docker afterwards. It applies to
 
 | Key | Purpose |
 | --- | --- |
-| `live-restore` | Containers keep running while the daemon restarts or upgrades |
+| `live-restore` | Containers keep running while the daemon restarts or gets a patch upgrade (not for Swarm services) |
 | `default-address-pools` | Choose the subnets Docker networks use, to avoid clashes with your LAN or VPN |
-| `data-root` | Move images, containers and volumes to another disk |
+| `data-root` | Move Docker's data to another disk (see the note below for images) |
 | `metrics-addr` | Expose daemon metrics for Prometheus |
 
 ```bash
 sudo systemctl restart docker
 docker info | grep -iE 'logging driver|live restore|docker root dir'
 ```
+
+> **Note:** on fresh installs of Engine 29 and later, images and container layers live in `/var/lib/containerd`, which `data-root` does not move. To relocate them, set `root = "/mnt/containerd-data"` in `/etc/containerd/config.toml`. Installs upgraded from an older version keep everything under `data-root` until you switch them to the containerd image store.
 
 ### Monitoring
 
@@ -2419,7 +2499,7 @@ docker events --filter event=die --filter event=oom
 docker system df                                # disk usage
 ```
 
-For dashboards and alerts, the common open-source stack is cAdvisor (per-container metrics) with Prometheus and Grafana, plus a log shipper (Fluent Bit, Vector, Promtail) to a central store.
+For dashboards and alerts, the common open-source stack is cAdvisor (per-container metrics) with Prometheus and Grafana, plus a log shipper (Fluent Bit, Vector, Grafana Alloy) to a central store.
 
 ---
 
@@ -2465,6 +2545,7 @@ docker events --since 10m                               # what the daemon saw
 | `no space left on device` | Images, build cache or logs filled the disk | `docker system df`, then prune (section 15) |
 | Code changes do not show up | Old image still in use, or a cached layer | `docker compose up -d --build`; `--no-cache` if needed |
 | `permission denied` on a bind mount | UID mismatch or SELinux | Match the UID, `chown`, or add `:Z` |
+| `Read-only file system` | Mount has `:ro`, or the container runs with `--read-only` | Remove `:ro` if the app must write there, or add a volume or tmpfs for that path (section 7) |
 | Bind mount is an empty directory | Host path was wrong, so Docker created it | Check the path; use `--mount` to get an error |
 | `pull access denied` or `unauthorized` | Not logged in, wrong image name, or private repository | `docker login <registry>`; check the full name |
 | `x509: certificate signed by unknown authority` | Registry uses a private CA | Install the CA under `/etc/docker/certs.d/` (section 10) |
@@ -2808,10 +2889,10 @@ docker builder prune -a --filter "until=72h"
 ```bash
 docker system prune              # stopped containers, unused networks, dangling images, build cache
 docker system prune -a           # also every image without a container
-docker system prune -a --volumes # also unused volumes: this deletes data
+docker system prune -a --volumes # also unused anonymous volumes: can delete data
 ```
 
-Add `-f` to skip the confirmation prompt in scripts.
+`system prune --volumes` leaves named volumes alone; only `docker volume prune -a` removes unused ones. Add `-f` to skip the confirmation prompt in scripts.
 
 ### Targeted removal
 
@@ -2824,8 +2905,9 @@ docker images --format '{{.Repository}}:{{.Tag}}\t{{.Size}}' | sort -k2 -h
 
 ### A weekly cleanup job
 
+Save this as `/etc/cron.weekly/docker-prune` and make it executable with `sudo chmod +x`. The `#!/bin/sh` must be the first line.
+
 ```bash
-# /etc/cron.weekly/docker-prune
 #!/bin/sh
 docker system prune -af --filter "until=168h"
 docker builder prune -af --filter "until=168h"
@@ -2841,13 +2923,14 @@ sudo apt update && sudo apt install docker-ce docker-ce-cli containerd.io \
 docker version
 ```
 
-With `"live-restore": true` in `daemon.json`, containers keep running through an engine upgrade. Read the release notes before a major-version jump: Engine 29, for example, raised the minimum supported API version and removed several long-deprecated features ([Engine release notes](https://docs.docker.com/release-notes/docker-ce)).
+With `"live-restore": true` in `daemon.json`, containers keep running through a patch upgrade (29.1.1 to 29.1.2). It is not supported across larger version jumps, so plan for a container restart there. Read the release notes before a major-version jump: Engine 29, for example, raised the minimum supported API version and removed several long-deprecated features ([Engine release notes](https://docs.docker.com/release-notes/docker-ce)).
 
 ### Where Docker keeps things (Linux)
 
 | Path | Contents |
 | --- | --- |
-| `/var/lib/docker/` | Images, containers, volumes, build cache (the `data-root`) |
+| `/var/lib/docker/` | Volumes and other daemon data (the `data-root`); also images and containers on installs upgraded from before Engine 29 |
+| `/var/lib/containerd/` | Images and container layers on fresh Engine 29+ installs |
 | `/var/lib/docker/volumes/` | Named volumes |
 | `/etc/docker/daemon.json` | Daemon configuration |
 | `/etc/docker/certs.d/` | Per-registry CA certificates |
@@ -2894,8 +2977,9 @@ docker volume create data
 docker volume ls
 docker run -v data:/var/lib/data myapp           # named volume
 docker run -v "$PWD":/app myapp                  # bind mount
+docker run -v "$PWD/conf":/etc/app:ro myapp      # read-only for the container
 docker network create backend
-docker run --network backend --name db postgres:17
+docker run -d --network backend --name db -e POSTGRES_PASSWORD=secret postgres:17
 docker network inspect backend
 ```
 
@@ -2928,7 +3012,7 @@ curl -u user https://registry.example.com/v2/<repo>/tags/list
 ```bash
 docker system df                     # disk usage
 docker system prune                  # safe cleanup
-docker system prune -a --volumes     # remove everything unused, including data
+docker system prune -a --volumes     # also unused images and anonymous volumes
 ```
 
 ### Dockerfile skeleton
@@ -2987,6 +3071,13 @@ Pages checked while writing this guide (November 2026):
 - [Docker Engine release notes](https://docs.docker.com/release-notes/docker-ce) — current engine version (29.x) and the changes introduced in 29.0
 - [Install Docker Engine on Ubuntu](https://docs.docker.com/engine/install/ubuntu/) — repository setup and package names
 - [Docker Compose releases](https://github.com/docker/compose/releases) — current Compose version (v5.x)
+
+Pages checked for the December 2026 revision:
+
+- [Bind mounts](https://docs.docker.com/engine/storage/bind-mounts/) and [volumes](https://docs.docker.com/engine/storage/volumes/) — `ro`/`readonly` and recursive read-only mounts
+- [Daemon configuration](https://docs.docker.com/engine/daemon/) and [live restore](https://docs.docker.com/engine/daemon/live-restore/) — data locations and upgrade limits
+- [`docker system prune`](https://docs.docker.com/reference/cli/docker/system/prune/) — what `--volumes` removes
+- [PostgreSQL official image](https://hub.docker.com/_/postgres) — the data path change in version 18
 
 Where to go next:
 
